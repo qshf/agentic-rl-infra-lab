@@ -32,7 +32,7 @@ python3 scripts/rank_topology.py --dry-run --dp 2 --tp 2
 ## 实验 B：四张卡实际通信
 
 ```bash
-torchrun --standalone --nproc_per_node=4 \
+.venv/bin/torchrun --standalone --nproc_per_node=4 \
   scripts/rank_topology.py --dp 2 --tp 2
 ```
 

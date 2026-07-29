@@ -31,7 +31,7 @@ FSDP 的首要收益是“模型放得下”，不是保证 step 更快。
 
 ```bash
 cd /home/ubuntu/agentic-rl-infra-lab
-torchrun --standalone --nproc_per_node=2 \
+.venv/bin/torchrun --standalone --nproc_per_node=2 \
   scripts/fsdp_one_step.py --model-path /home/ubuntu/models/Qwen/Qwen3-0.6B
 ```
 
