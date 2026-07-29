@@ -57,13 +57,25 @@ GPU 运行顺序与教材一致：先 NCCL group，再 FSDP 单步，最后吞�
 
 ```bash
 bash docker/build_te_cudnn_system_spike.sh
-NVTE_FLASH_ATTN=0 NVTE_DEBUG=1 NVTE_DEBUG_LEVEL=2 \
-  docker run --rm --gpus device=0 \
-  -v "$PWD:/workspace/agentic-rl-infra-lab" \
-  -w /workspace/agentic-rl-infra-lab \
-  --entrypoint python agentic-rl-infra-lab:te-cudnn-system-spike \
-  scripts/megatron_te_thd_spike.py --lengths 128,96 --heads 4 --head-dim 64
+bash docker/start_te_cudnn_system_lab.sh
+docker exec -it agentic-rl-te-cudnn-lab bash
 ```
+
+该常驻容器通过 `--gpus all` 看见全部 GPU，但不会在启动时占用显存。单卡实验在运行时选择
+一张空闲卡；容器内的 `cuda:0` 会映射为这个选择的物理卡：
+
+```bash
+docker exec \
+  -e CUDA_VISIBLE_DEVICES=0 \
+  -e NVTE_FLASH_ATTN=0 \
+  -e NVTE_DEBUG=1 \
+  -e NVTE_DEBUG_LEVEL=2 \
+  agentic-rl-te-cudnn-lab \
+  python scripts/megatron_te_thd_spike.py --lengths 128,96 --heads 4 --head-dim 64
+```
+
+Qwen/FSDP 或吞吐实验需要足够的空闲显存；当前有服务占用的 GPU 不能因为容器可见而自动用于
+训练。
 
 完整依据见 `docs/03-blackwell-megatron-packing-decision.md`。该实验只证明 attention 的正确性，
 不是完整 Qwen learner 或吞吐结论。

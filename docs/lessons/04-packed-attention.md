@@ -38,18 +38,24 @@ Q/K/V input = [T, H, D]
 cd /home/ubuntu/agentic-rl-infra-lab
 bash docker/build_te_spike.sh
 bash docker/build_te_cudnn_system_spike.sh
+bash docker/start_te_cudnn_system_lab.sh
 ```
 
 运行：
 
 ```bash
-NVTE_FLASH_ATTN=0 NVTE_DEBUG=1 NVTE_DEBUG_LEVEL=2 \
-docker run --rm --gpus device=0 \
-  -v "$PWD:/workspace/agentic-rl-infra-lab" \
-  -w /workspace/agentic-rl-infra-lab \
-  --entrypoint python agentic-rl-infra-lab:te-cudnn-system-spike \
+docker exec \
+  -e CUDA_VISIBLE_DEVICES=0 \
+  -e NVTE_FLASH_ATTN=0 \
+  -e NVTE_DEBUG=1 \
+  -e NVTE_DEBUG_LEVEL=2 \
+  agentic-rl-te-cudnn-lab \
+  python \
   scripts/megatron_te_thd_spike.py --lengths 128,96 --heads 4 --head-dim 64
 ```
+
+`--gpus all` 只让容器看见全部 GPU，不会为训练腾出显存。运行前用 `nvidia-smi` 找到实际空闲
+的物理卡，再替换 `CUDA_VISIBLE_DEVICES=0`。
 
 ## 观察什么
 
