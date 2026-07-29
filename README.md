@@ -1,0 +1,75 @@
+# Agentic RL Infra Lab
+
+这个项目把 Agentic RL 的训练基础设施拆成可验证的 GPU 实验。它不复现完整框架，也不替代 `slime-agentic-zero-repro`；它专门回答：一条变长 Agent trajectory 如何正确进入多卡 learner，以及吞吐损失在哪里发生。
+
+课程从三个相互独立的对象开始：
+
+```text
+trajectory data contract -> distributed process groups -> measured throughput
+```
+
+然后才接 FSDP、Megatron 与真实 Agent rollout。每一节都先给出可判定的不变量，再运行实验。
+
+## 项目地图
+
+```text
+docs/01-training-infra-textbook.md     # 中文教材与实验顺序
+docs/03-blackwell-megatron-packing-decision.md # Blackwell/FA/Megatron 路线决策
+src/agentic_rl_infra_lab/packing.py    # V7: 变长样本的 packing 数据契约
+src/agentic_rl_infra_lab/topology.py   # V8: DP/TP/PP/CP/EP rank group
+src/agentic_rl_infra_lab/metrics.py    # V9: 实验记录与吞吐计算
+scripts/packing_contract.py            # 无 GPU 的语义实验
+scripts/rank_topology.py               # torchrun/NCCL 集体通信实验
+scripts/fsdp_one_step.py               # torchrun/FSDP2/真实 Qwen 一步训练
+scripts/throughput_baseline.py         # 单卡真实训练吞吐基线
+scripts/megatron_te_thd_spike.py       # THD + cu_seqlens attention correctness spike
+scripts/server_setup.sh                # 5090 独立环境初始化
+scripts/run_5090_labs.sh               # 5090 实验顺序
+docker/                                # source-aligned FlashAttention GPU sandbox
+```
+
+## 先跑什么
+
+本地只跑不依赖 GPU 的契约实验：
+
+```bash
+cd /Users/qshf/my-project/agentic-rl-infra-lab
+python3 scripts/packing_contract.py
+python3 scripts/rank_topology.py --dry-run --dp 2 --tp 2
+uv run --extra dev pytest -q
+```
+
+5090 上跑真实 GPU 实验。默认 Qwen 路径与现有服务器一致，模型、CUDA、PyTorch 都在实验开始前检查：
+
+```bash
+bash scripts/server_setup.sh
+bash scripts/run_5090_labs.sh /home/ubuntu/models/Qwen/Qwen3-0.6B
+```
+
+GPU 运行顺序与教材一致：先 NCCL group，再 FSDP 单步，最后吞吐基线。packing 只有在 varlen attention preflight 通过后才进入真实性能对比。
+
+5090 Blackwell 的 THD attention 使用系统 cuDNN 9.25 派生镜像，并禁用当前失败的 FA4 varlen
+自动路径：
+
+```bash
+bash docker/build_te_cudnn_system_spike.sh
+NVTE_FLASH_ATTN=0 NVTE_DEBUG=1 NVTE_DEBUG_LEVEL=2 \
+  docker run --rm --gpus device=0 \
+  -v "$PWD:/workspace/agentic-rl-infra-lab" \
+  -w /workspace/agentic-rl-infra-lab \
+  --entrypoint python agentic-rl-infra-lab:te-cudnn-system-spike \
+  scripts/megatron_te_thd_spike.py --lengths 128,96 --heads 4 --head-dim 64
+```
+
+完整依据见 `docs/03-blackwell-megatron-packing-decision.md`。该实验只证明 attention 的正确性，
+不是完整 Qwen learner 或吞吐结论。
+
+## Docker GPU Sandbox
+
+优先使用 [Docker 与 FlashAttention 决策](docs/02-docker-flash-attention.md)。它基于 source 项目推荐的 `slimerl/slime:latest`，但会先真实执行 FA2 varlen forward/backward；容器启动或 `import flash_attn` 成功都不算通过。
+
+## 边界
+
+- FSDP 脚本用真实 Qwen、NCCL、FSDP2、AdamW 和 response-only loss，但不包含 rollout 或 GRPO reward 计算；这两部分已在 `slime-agentic-zero-repro` 的 V6 完成。
+- topology 脚本构造的是概念性 rank layout，不声称等同于 Megatron 的内部 rank 编号；它用于理解和验证 collectives。
+- 真实 Megatron 训练只在 FSDP 数据/损失不变量成立后接入。不要把拼平 token 当成已经完成 packing。

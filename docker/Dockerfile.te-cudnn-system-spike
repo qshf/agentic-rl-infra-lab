@@ -1,0 +1,14 @@
+# Isolated experiment: replace the SGLang image's system cuDNN 9.13 with a
+# current CUDA 13 package while keeping the TE/PyTorch environment unchanged.
+FROM agentic-rl-infra-lab:te-spike
+
+ARG CUDNN_VERSION=9.25.0.15-1
+
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-change-held-packages \
+        --no-install-recommends \
+        libcudnn9-cuda-13=${CUDNN_VERSION} && \
+    apt-mark hold libcudnn9-cuda-13 && \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /workspace/agentic-rl-infra-lab

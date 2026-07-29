@@ -1,0 +1,18 @@
+# Temporary, isolated environment for the V7.1B Megatron/Transformer Engine
+# packed-attention spike. The existing SGLang image provides CUDA 13/cuDNN 9.13
+# and is used only as a build base; this image is never used as rollout service.
+FROM lmsysorg/sglang:latest
+
+# The base image pins PyTorch 2.11. Build TE's PyTorch extension in that same
+# environment; normal PEP 517 isolation would compile it against a newer torch
+# and produce a binary with incompatible C++ symbols at import time.
+RUN python -m pip install --no-cache-dir transformer_engine_cu13==2.17.0
+
+RUN python -m pip install --no-cache-dir --no-build-isolation --no-deps \
+    transformer_engine_torch==2.17.0
+
+RUN python -m pip install --no-cache-dir onnxscript nvdlfw-inspect && \
+    python -m pip install --no-cache-dir --no-deps \
+        transformer-engine==2.17.0 megatron-core==0.18.2
+
+WORKDIR /workspace/agentic-rl-infra-lab
