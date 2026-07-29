@@ -14,6 +14,7 @@ trajectory data contract -> distributed process groups -> measured throughput
 
 ```text
 docs/01-training-infra-textbook.md     # 中文教材与实验顺序
+docs/lessons/                          # 按理论和实验拆分的零基础小课
 docs/03-blackwell-megatron-packing-decision.md # Blackwell/FA/Megatron 路线决策
 src/agentic_rl_infra_lab/packing.py    # V7: 变长样本的 packing 数据契约
 src/agentic_rl_infra_lab/topology.py   # V8: DP/TP/PP/CP/EP rank group
@@ -29,6 +30,9 @@ docker/                                # source-aligned FlashAttention GPU sandb
 ```
 
 ## 先跑什么
+
+先阅读 `docs/01-training-infra-textbook.md`，按第 0 到第 6 课逐步运行对应实验。不要从
+Blackwell 后端决策开始读；它是完成 packed attention 小课后的故障排查记录。
 
 本地只跑不依赖 GPU 的契约实验：
 
