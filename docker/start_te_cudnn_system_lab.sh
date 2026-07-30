@@ -5,7 +5,7 @@ project_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 container_name=agentic-rl-te-cudnn-lab
 image=agentic-rl-infra-lab:te-cudnn-system-spike
 model_path="${1:-/home/ubuntu/models/Qwen/Qwen3-0.6B}"
-gpu_ids="${GPU_IDS:-0,1}"
+gpu_ids="${GPU_IDS:-0,1,2,3}"
 container_model_path=/models/Qwen3-0.6B
 
 if [[ ! -f "${model_path}/config.json" ]]; then
