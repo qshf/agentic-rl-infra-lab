@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  :root{
+    --blue:#1e5fbf; --blue-bg:#eaf1fc; --blue-line:#9cc0f2;
+    --green:#1f9d55; --green-bg:#e8f6ee; --green-line:#98dcb4;
+    --orange:#e8720c; --orange-bg:#fdefe0; --orange-line:#f4bd85;
+    --purple:#7b3fbf; --purple-bg:#f2ecfb; --purple-line:#cbb1ec;
+    --ink:#1c2430; --sub:#5a6675; --panel:#ffffff; --hair:#dbe1ea;
+    --stagebg:#f6f8fb;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{background:#ffffff;}
+  body{
+    width:3840px; height:2160px;
+    font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    color:var(--ink); overflow:hidden;
+  }
+  .stage{width:3840px; height:2160px; padding:34px 44px 30px; display:flex; flex-direction:column; gap:16px;}
+
+  /* header */
+  header{display:flex; align-items:center; justify-content:space-between; gap:30px;}
+  .titlewrap{display:flex; flex-direction:column; gap:6px;}
+  h1{font-size:60px; font-weight:800; letter-spacing:.5px;}
+  h1 .accent{color:var(--blue);}
+  .subtitle{font-size:27px; color:var(--sub); font-weight:500;}
+  .legend{display:flex; gap:26px; align-items:center; flex-wrap:wrap; justify-content:flex-end;}
+  .lg{display:flex; align-items:center; gap:11px; font-size:24px; font-weight:600;}
+  .dot{width:30px; height:30px; border-radius:8px; display:inline-block;}
+  .d-blue{background:var(--blue);} .d-green{background:var(--green);}
+  .d-orange{background:var(--orange);} .d-purple{background:var(--purple);}
+
+  .row{display:flex; gap:20px;}
+  .col{display:flex; flex-direction:column; gap:14px;}
+
+  /* stage band */
+  .band{background:var(--stagebg); border:2px solid var(--hair); border-radius:22px; padding:20px 26px; display:flex; flex-direction:column; gap:14px;}
+  .band-head{display:flex; align-items:center; gap:18px;}
+  .snum{width:56px; height:56px; border-radius:14px; background:var(--ink); color:#fff; font-size:34px; font-weight:800; display:flex; align-items:center; justify-content:center;}
+  .stitle{font-size:34px; font-weight:800;}
+  .shint{font-size:24px; color:var(--sub); font-weight:600;}
+
+  .card{background:var(--panel); border:2px solid var(--hair); border-radius:16px; padding:16px 18px;}
+  .card.blue{border-color:var(--blue-line); background:var(--blue-bg);}
+  .card.green{border-color:var(--green-line); background:var(--green-bg);}
+  .card.orange{border-color:var(--orange-line); background:var(--orange-bg);}
+  .card.purple{border-color:var(--purple-line); background:var(--purple-bg);}
+  .rankhdr{font-size:28px; font-weight:800; display:flex; align-items:center; gap:12px; margin-bottom:6px;}
+  .rankhdr.blue{color:var(--blue);} .rankhdr.green{color:var(--green);}
+  .chip{font-size:21px; font-weight:700; padding:3px 12px; border-radius:999px; color:#fff;}
+  .chip.blue{background:var(--blue);} .chip.green{background:var(--green);}
+
+  table{border-collapse:collapse; width:100%;}
+  th,td{border:1.5px solid var(--hair); padding:7px 12px; text-align:center; font-size:22px;}
+  th{background:#eef2f7; font-weight:700; color:var(--sub);}
+  .mj{font-size:23px;}
+
+  .note{display:flex; align-items:flex-start; gap:12px; font-size:23px; font-weight:600; line-height:1.35;}
+  .note .tag{flex:none; font-size:20px; font-weight:800; padding:4px 12px; border-radius:8px; color:#fff;}
+  .tag.key{background:var(--purple);}
+  .tag.own{background:var(--ink);}
+
+  /* forward / backward step cards */
+  .flow{display:flex; align-items:stretch; gap:14px;}
+  .lcard{flex:1; background:var(--panel); border:2px solid var(--hair); border-radius:16px; padding:14px 16px; display:flex; flex-direction:column; gap:9px;}
+  .lcard h4{font-size:26px; font-weight:800; display:flex; align-items:center; gap:10px;}
+  .lcard h4 .ix{width:38px;height:38px;border-radius:9px;background:var(--ink);color:#fff;font-size:22px;display:flex;align-items:center;justify-content:center;}
+  .step{font-size:21px; line-height:1.3; display:flex; gap:9px; align-items:flex-start;}
+  .step .b{flex:none; width:24px;height:24px;border-radius:50%;background:var(--hair);color:var(--ink);font-size:16px;font-weight:800;display:flex;align-items:center;justify-content:center;margin-top:3px;}
+  .step.ag .b{background:var(--orange);color:#fff;}
+  .step.rs .b{background:var(--orange);color:#fff;}
+  .step.act .b{background:var(--purple);color:#fff;}
+  .arrowcol{display:flex;align-items:center;justify-content:center;font-size:40px;color:var(--sub);font-weight:800;}
+
+  .flowlabel{font-size:23px;font-weight:800;color:var(--orange);display:flex;align-items:center;gap:10px;}
+  .commbar{background:var(--orange-bg);border:2px dashed var(--orange-line);border-radius:12px;padding:8px 16px;font-size:22px;font-weight:700;color:var(--orange);display:flex;align-items:center;gap:12px;}
+
+  .updrow{display:flex;gap:22px;}
+  .updcard{flex:1;display:flex;align-items:center;gap:18px;padding:14px 22px;}
+  .lock{font-size:34px;}
+
+  /* conclusion */
+  .concl{background:#101826;border-radius:22px;padding:22px 30px;display:flex;flex-direction:column;gap:12px;}
+  .concl h3{color:#fff;font-size:30px;font-weight:800;display:flex;align-items:center;gap:14px;}
+  .cgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px 40px;}
+  .cli{display:flex;gap:14px;align-items:flex-start;color:#e7edf5;font-size:24px;font-weight:600;line-height:1.35;}
+  .cli .ck{flex:none;color:#54d98c;font-size:27px;font-weight:900;margin-top:-2px;}
+  .cli b{color:#8fc0ff;}
+  mjx-container{margin:0 !important;}
+</style>
+</head>
+<body>
+<div class="stage">
+
+  <!-- ===== HEADER ===== -->
+  <header>
+    <div class="titlewrap">
+      <h1>一次完整的 <span class="accent">FSDP</span> 训练步 · 4 层模型 · 2 张 GPU</h1>
+      <div class="subtitle">每层权重按行切成两片，分别常驻两张 GPU；每一步只临时重建“当前层”的完整权重</div>
+    </div>
+    <div class="legend">
+      <div class="lg"><span class="dot d-blue"></span>rank 0（蓝）</div>
+      <div class="lg"><span class="dot d-green"></span>rank 1（绿）</div>
+      <div class="lg"><span class="dot d-orange"></span>集合通信</div>
+      <div class="lg"><span class="dot d-purple"></span>激活值</div>
+    </div>
+  </header>
+
+  <!-- ===== STAGE 0 ===== -->
+  <div class="band">
+    <div class="band-head">
+      <div class="snum">0</div>
+      <div class="stitle">稳定的分片状态</div>
+      <div class="shint">每张 GPU 都持有“每一层”的一个分片，而不是各自持有不同的完整层</div>
+    </div>
+    <div class="row">
+      <div class="card blue" style="flex:1;">
+        <div class="rankhdr blue"><span class="chip blue">rank 0</span>常驻分片　\({\{W_0^{(0)},\,W_1^{(0)},\,W_2^{(0)},\,W_3^{(0)}\}}\)</div>
+        <table>
+          <tr><th>层</th><th>参数分片</th><th>优化器状态</th><th>梯度分片</th></tr>
+          <tr><td>Layer 0</td><td class="mj">\(W_0^{(0)}\)</td><td class="mj">\(\mathrm{opt}_0^{(0)}\)</td><td class="mj">\(G_0^{(0)}\)</td></tr>
+          <tr><td>Layer 1</td><td class="mj">\(W_1^{(0)}\)</td><td class="mj">\(\mathrm{opt}_1^{(0)}\)</td><td class="mj">\(G_1^{(0)}\)</td></tr>
+          <tr><td>Layer 2</td><td class="mj">\(W_2^{(0)}\)</td><td class="mj">\(\mathrm{opt}_2^{(0)}\)</td><td class="mj">\(G_2^{(0)}\)</td></tr>
+          <tr><td>Layer 3</td><td class="mj">\(W_3^{(0)}\)</td><td class="mj">\(\mathrm{opt}_3^{(0)}\)</td><td class="mj">\(G_3^{(0)}\)</td></tr>
+        </table>
+      </div>
+      <div class="col" style="flex:none;width:520px;justify-content:center;">
+        <div class="card" style="text-align:center;">
+          <div style="font-size:24px;font-weight:700;color:var(--sub);margin-bottom:8px;">每层权重按行切分</div>
+          <div class="mj" style="font-size:30px;">\[W_l=\begin{bmatrix}W_l^{(0)}\\[2pt]W_l^{(1)}\end{bmatrix}\]</div>
+          <div style="font-size:22px;color:var(--sub);margin-top:6px;">上片归 rank 0，下片归 rank 1</div>
+        </div>
+      </div>
+      <div class="card green" style="flex:1;">
+        <div class="rankhdr green"><span class="chip green">rank 1</span>常驻分片　\({\{W_0^{(1)},\,W_1^{(1)},\,W_2^{(1)},\,W_3^{(1)}\}}\)</div>
+        <table>
+          <tr><th>层</th><th>参数分片</th><th>优化器状态</th><th>梯度分片</th></tr>
+          <tr><td>Layer 0</td><td class="mj">\(W_0^{(1)}\)</td><td class="mj">\(\mathrm{opt}_0^{(1)}\)</td><td class="mj">\(G_0^{(1)}\)</td></tr>
+          <tr><td>Layer 1</td><td class="mj">\(W_1^{(1)}\)</td><td class="mj">\(\mathrm{opt}_1^{(1)}\)</td><td class="mj">\(G_1^{(1)}\)</td></tr>
+          <tr><td>Layer 2</td><td class="mj">\(W_2^{(1)}\)</td><td class="mj">\(\mathrm{opt}_2^{(1)}\)</td><td class="mj">\(G_2^{(1)}\)</td></tr>
+          <tr><td>Layer 3</td><td class="mj">\(W_3^{(1)}\)</td><td class="mj">\(\mathrm{opt}_3^{(1)}\)</td><td class="mj">\(G_3^{(1)}\)</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== STAGE 1 FORWARD ===== -->
+  <div class="band">
+    <div class="band-head">
+      <div class="snum">1</div>
+      <div class="stitle">前向传播</div>
+      <div class="shint">顺序 Layer 0 → 1 → 2 → 3，每层：临时 All-Gather 重建 → 本地计算 → 存激活 → 释放完整权重</div>
+    </div>
+    <div class="flow">
+      <div class="lcard"><h4><span class="ix">L0</span>Layer 0</h4>
+        <div class="step ag"><span class="b">A</span>All-Gather 重建 \(W_0=\begin{bmatrix}W_0^{(0)}\\ W_0^{(1)}\end{bmatrix}\)</div>
+        <div class="step"><span class="b">2</span>各 rank 用本地批 \(X^{(r)}\)：\(H_0^{(r)}=X^{(r)}W_0^{\mathsf T}\)</div>
+        <div class="step act"><span class="b">3</span>只存本地激活 \(H_0^{(r)}\)</div>
+        <div class="step"><span class="b">4</span>释放临时 \(W_0\)</div>
+      </div>
+      <div class="arrowcol">→</div>
+      <div class="lcard"><h4><span class="ix">L1</span>Layer 1</h4>
+        <div class="step ag"><span class="b">A</span>All-Gather 重建 \(W_1=\begin{bmatrix}W_1^{(0)}\\ W_1^{(1)}\end{bmatrix}\)</div>
+        <div class="step"><span class="b">2</span>\(H_1^{(r)}=H_0^{(r)}W_1^{\mathsf T}\)</div>
+        <div class="step act"><span class="b">3</span>只存本地激活 \(H_1^{(r)}\)</div>
+        <div class="step"><span class="b">4</span>释放临时 \(W_1\)</div>
+      </div>
+      <div class="arrowcol">→</div>
+      <div class="lcard"><h4><span class="ix">L2</span>Layer 2</h4>
+        <div class="step ag"><span class="b">A</span>All-Gather 重建 \(W_2=\begin{bmatrix}W_2^{(0)}\\ W_2^{(1)}\end{bmatrix}\)</div>
+        <div class="step"><span class="b">2</span>\(H_2^{(r)}=H_1^{(r)}W_2^{\mathsf T}\)</div>
+        <div class="step act"><span class="b">3</span>只存本地激活 \(H_2^{(r)}\)</div>
+        <div class="step"><span class="b">4</span>释放临时 \(W_2\)</div>
+      </div>
+      <div class="arrowcol">→</div>
+      <div class="lcard"><h4><span class="ix">L3</span>Layer 3</h4>
+        <div class="step ag"><span class="b">A</span>All-Gather 重建 \(W_3=\begin{bmatrix}W_3^{(0)}\\ W_3^{(1)}\end{bmatrix}\)</div>
+        <div class="step"><span class="b">2</span>\(H_3^{(r)}=H_2^{(r)}W_3^{\mathsf T}\)</div>
+        <div class="step act"><span class="b">3</span>只存本地激活 \(H_3^{(r)}\)</div>
+        <div class="step"><span class="b">4</span>释放临时 \(W_3\)</div>
+      </div>
+    </div>
+    <div class="note"><span class="tag key">关键</span><span><b>激活值是每个 rank 本地批次的完整隐藏状态</b>：\(X^{(0)}\!\to\!H_l^{(0)}\) 只在 rank 0，\(X^{(1)}\!\to\!H_l^{(1)}\) 只在 rank 1；激活 <b>不在 rank 之间做 All-Gather</b>。All-Gather 只作用于权重，用完即弃。</span></div>
+  </div>
+
+  <!-- ===== STAGE 2 BACKWARD ===== -->
+  <div class="band">
+    <div class="band-head">
+      <div class="snum">2</div>
+      <div class="stitle">反向传播</div>
+      <div class="shint">逆序 Layer 3 → 2 → 1 → 0，每层：All-Gather 重建 → 各 rank 算全量梯度贡献 → Reduce-Scatter 求平均并分片</div>
+    </div>
+    <div class="flow">
+      <div class="lcard"><h4><span class="ix">L3</span>Layer 3</h4>
+        <div class="step ag"><span class="b">A</span>再次 All-Gather 重建 \(W_3\)</div>
+        <div class="step"><span class="b">2</span>rank0：\(G_{0,3}=\nabla_{W_3}\mathcal{L}_0\)</div>
+        <div class="step"><span class="b">3</span>rank1：\(G_{1,3}=\nabla_{W_3}\mathcal{L}_1\)</div>
+        <div class="step rs"><span class="b">R</span>Reduce-Scatter → rank0 得 \(G_3^{(0)}\)，rank1 得 \(G_3^{(1)}\)</div>
+        <div class="step act"><span class="b">F</span>释放激活 \(H_3^{(r)}\)</div>
+      </div>
+      <div class="arrowcol">→</div>
+      <div class="lcard"><h4><span class="ix">L2</span>Layer 2</h4>
+        <div class="step ag"><span class="b">A</span>再次 All-Gather 重建 \(W_2\)</div>
+        <div class="step"><span class="b">2</span>rank0：\(G_{0,2}=\nabla_{W_2}\mathcal{L}_0\)</div>
+        <div class="step"><span class="b">3</span>rank1：\(G_{1,2}=\nabla_{W_2}\mathcal{L}_1\)</div>
+        <div class="step rs"><span class="b">R</span>Reduce-Scatter → \(G_2^{(0)},\,G_2^{(1)}\)</div>
+        <div class="step act"><span class="b">F</span>释放激活 \(H_2^{(r)}\)</div>
+      </div>
+      <div class="arrowcol">→</div>
+      <div class="lcard"><h4><span class="ix">L1</span>Layer 1</h4>
+        <div class="step ag"><span class="b">A</span>再次 All-Gather 重建 \(W_1\)</div>
+        <div class="step"><span class="b">2</span>rank0：\(G_{0,1}=\nabla_{W_1}\mathcal{L}_0\)</div>
+        <div class="step"><span class="b">3</span>rank1：\(G_{1,1}=\nabla_{W_1}\mathcal{L}_1\)</div>
+        <div class="step rs"><span class="b">R</span>Reduce-Scatter → \(G_1^{(0)},\,G_1^{(1)}\)</div>
+        <div class="step act"><span class="b">F</span>释放激活 \(H_1^{(r)}\)</div>
+      </div>
+      <div class="arrowcol">→</div>
+      <div class="lcard"><h4><span class="ix">L0</span>Layer 0</h4>
+        <div class="step ag"><span class="b">A</span>再次 All-Gather 重建 \(W_0\)</div>
+        <div class="step"><span class="b">2</span>rank0：\(G_{0,0}=\nabla_{W_0}\mathcal{L}_0\)</div>
+        <div class="step"><span class="b">3</span>rank1：\(G_{1,0}=\nabla_{W_0}\mathcal{L}_1\)</div>
+        <div class="step rs"><span class="b">R</span>Reduce-Scatter → \(G_0^{(0)},\,G_0^{(1)}\)</div>
+        <div class="step act"><span class="b">F</span>释放激活 \(H_0^{(r)}\)</div>
+      </div>
+    </div>
+    <div class="commbar">
+      <span style="font-weight:800;">Reduce-Scatter 聚合并分片平均梯度：</span>
+      <span class="mj" style="color:var(--ink);">\(\;G_l=\dfrac{G_{0,l}+G_{1,l}}{2}=\begin{bmatrix}G_l^{(0)}\\[2pt]G_l^{(1)}\end{bmatrix}\;\)</span>
+      <span style="color:var(--ink);font-weight:700;">rank 0 只收到 \(G_l^{(0)}\)，rank 1 只收到 \(G_l^{(1)}\)。</span>
+    </div>
+  </div>
+
+  <!-- ===== STAGE 3 OPTIMIZER ===== -->
+  <div class="band">
+    <div class="band-head">
+      <div class="snum">3</div>
+      <div class="stitle">本地优化器更新</div>
+      <div class="shint">每张 GPU 只用自己的梯度分片与优化器状态更新自己的参数分片 —— 没有任何 GPU 更新对方的分片</div>
+    </div>
+    <div class="updrow">
+      <div class="card blue updcard">
+        <div class="lock">🔒</div>
+        <div>
+          <div class="rankhdr blue" style="margin-bottom:2px;"><span class="chip blue">rank 0</span>只更新上片</div>
+          <div class="mj" style="font-size:27px;">\[W_l^{(0)}\leftarrow\operatorname{AdamW}\!\left(W_l^{(0)},\,G_l^{(0)},\,\mathrm{opt}_l^{(0)}\right)\]</div>
+        </div>
+      </div>
+      <div class="card green updcard">
+        <div class="lock">🔒</div>
+        <div>
+          <div class="rankhdr green" style="margin-bottom:2px;"><span class="chip green">rank 1</span>只更新下片</div>
+          <div class="mj" style="font-size:27px;">\[W_l^{(1)}\leftarrow\operatorname{AdamW}\!\left(W_l^{(1)},\,G_l^{(1)},\,\mathrm{opt}_l^{(1)}\right)\]</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== CONCLUSION ===== -->
+  <div class="concl">
+    <h3>■ 核心结论</h3>
+    <div class="cgrid">
+      <div class="cli"><span class="ck">✓</span><span>FSDP 对<b>持久化的参数、梯度、优化器状态</b>都做分片存储。</span></div>
+      <div class="cli"><span class="ck">✓</span><span>前向与反向只<b>临时 All-Gather “当前层”</b>，用完即释放。</span></div>
+      <div class="cli"><span class="ck">✓</span><span>激活值是<b>每个 rank 本地批次的完整隐藏状态</b>，不被 FSDP 分片。</span></div>
+      <div class="cli"><span class="ck">✓</span><span>FSDP 是<b>数据并行</b>，而<b>不是张量并行（Tensor Parallelism）</b>。</span></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+window.MathJax={
+  tex:{inlineMath:[['\\(','\\)']], displayMath:[['\\[','\\]']]},
+  svg:{fontCache:'none'},
+  startup:{
+    typeset:true,
+    ready(){
+      MathJax.startup.defaultReady();
+      MathJax.startup.promise.then(()=>{ window.__mjdone=true; document.title='READY'; });
+    }
+  }
+};
+</script>
+<script src="tex-svg-full.js"></script>
+</body>
+</html>

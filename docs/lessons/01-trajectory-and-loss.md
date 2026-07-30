@@ -22,6 +22,21 @@ reward         这条轨迹得到的评价
 
 这不是唯一可能的 RL 目标，但必须明确选择一种，不能因为数据排布变化而悄悄改变它。
 
+## packing 不改变 loss 的聚合规则
+
+`pack_sequences(samples, token_budget=8)` 只负责把多条变长轨迹重新排布为若干扁平
+buffer：它会生成 `tokens`、`loss_masks`、`position_ids` 和 `cu_seqlens`，但不计算
+policy objective。因此，“先对每条轨迹求 masked mean，再对轨迹求 mean”的规则并不在
+`pack_sequences` 内部，而是在 loss 计算中定义。
+
+packing 与该规则的关系是一个数据契约：无论轨迹以原始列表保存，还是被拼接进 flat buffer，
+每条轨迹在最终 loss 中的权重都必须不变。`scripts/packing_contract.py` 会先打包、再解包，
+并比较两种布局下的 policy objective；两者必须一致。
+
+将来接入真正的 packed GPU 训练时，不能对 flat buffer 中的所有有效 token 直接做一次
+全局平均。应使用 `cu_seqlens` 找到每条轨迹的边界，先在各自区间内做 masked mean，再对
+这些轨迹均值求平均。否则较长轨迹会因为 token 更多而获得更大的 loss 权重。
+
 ## 实验：不使用 GPU 验证数据契约
 
 ```bash

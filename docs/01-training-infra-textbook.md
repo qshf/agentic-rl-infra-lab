@@ -21,6 +21,11 @@ Megatron 集群，而是先能回答这些问题：
 | 5 | [吞吐定位](lessons/05-throughput.md) | `throughput_baseline.py` | 如何测而不是猜瓶颈 |
 | 6 | [接回 Agentic RL](lessons/06-agentic-rl-integration.md) | train-only step | 怎样逐步接入真实 rollout |
 
+## 延伸阅读
+
+- [FSDP 原理与超大模型初始化](fsdp-principles-large-model-initialization.md)：FSDP 参数生命周期、
+  meta 初始化和分布式 checkpoint 的独立说明。
+
 ## 最重要的学习原则
 
 - FSDP、packing、TP 是三件不同的事。每次实验只验证其中一件。
