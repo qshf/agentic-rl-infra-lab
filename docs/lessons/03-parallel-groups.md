@@ -349,7 +349,56 @@ for dimension in DIMENSIONS:
         if rank in members:
             own_groups[dimension] = (members, group)
 ```
+```
+own_groups = {
+    "dp": ([0, 2], dp_group_handle),
+    "tp": ([0, 1], tp_group_handle),
+    "pp": ([0], pp_group_handle),
+    "cp": ([0], cp_group_handle),
+    "ep": ([0], ep_group_handle),
+}
+```
+```python
+def groups(self, dimension: str) -> list[list[int]]:
+    """返回沿指定维度变化的通信组。
 
+    一个通信组包含在其他所有维度上坐标相同，但在指定维度上坐标不同的所有 ranks。
+
+    例如，对于 dp=2, tp=2 的拓扑（4 个 ranks）：
+    - DP 组：[[0, 2], [1, 3]]  # tp 坐标相同的 ranks 组成 DP 组
+    - TP 组：[[0, 1], [2, 3]]  # dp 坐标相同的 ranks 组成 TP 组
+
+    Args:
+        dimension: 并行维度名称 ('dp', 'tp', 'pp', 'cp', 'ep')
+
+    Returns:
+        进程组列表，每个组是一个 rank 列表
+    """
+    if dimension not in DIMENSIONS:
+        raise ValueError(f"未知的维度 {dimension!r}")
+
+    # 使用其他维度的坐标作为桶的键
+    buckets: dict[tuple[int, ...], list[int]] = {}
+    for rank, coordinate in enumerate(self.coordinates()):
+        # 构建键：排除当前维度，保留其他维度的坐标
+        key = tuple(value for index, value in enumerate(coordinate) if DIMENSIONS[index] != dimension)
+        buckets.setdefault(key, []).append(rank)
+    return [buckets[key] for key in sorted(buckets)]
+```
+```
+topology.groups(dimension)
+
+TP groups
+buckets = {
+    (0, 0, 0, 0): [0, 1],
+    (1, 0, 0, 0): [2, 3],
+}
+DP groups
+buckets = {
+    (0, 0, 0, 0): [0, 2],
+    (1, 0, 0, 0): [1, 3],
+}
+```
 ### 2. 同一个 collective 的参与者和调用顺序必须一致
 
 一个 group 内的所有 rank 必须以相同顺序参与同一 collective。例如 `[0, 2]` 组的两端都要调用
@@ -369,6 +418,80 @@ $$
 PyTorch 的 `DeviceMesh` 用一个 $n$ 维设备数组表达多维并行，并为各维管理底层 process group。它同样
 遵循 SPMD 约束：所有 rank 必须构造相同 mesh；不一致会导致 hang。本课手写 group 是为了让成员关系
 可见，后续接入 FSDP/DTensor 时则使用 `DeviceMesh`。
+
+例如有四张 GPU，要实现本课的 `DP=2, TP=2` 布局，可以把 rank 排成一个二维网格：
+
+```text
+             TP 维度
+           t=0    t=1
+dp=0     rank 0  rank 1
+dp=1     rank 2  rank 3
+```
+
+所有四个进程都运行同一段初始化代码：
+
+```python
+import os
+
+import torch
+import torch.distributed as dist
+from torch.distributed.device_mesh import init_device_mesh
+
+local_rank = int(os.environ["LOCAL_RANK"])
+torch.cuda.set_device(local_rank)
+dist.init_process_group("nccl", device_id=local_rank)
+
+mesh = init_device_mesh(
+    device_type="cuda",
+    mesh_shape=(2, 2),
+    mesh_dim_names=("dp", "tp"),
+)
+
+# 每个 rank 取得自己所属的两个 group。
+dp_group = mesh["dp"].get_group()
+tp_group = mesh["tp"].get_group()
+```
+
+`mesh_shape=(2, 2)` 按 rank 顺序表示的网格是：
+
+```python
+[
+    [0, 1],
+    [2, 3],
+]
+```
+
+因此它自动给出与手写 `topology.groups()` 相同的成员关系：
+
+| 当前 rank | DP group：沿第 0 维变化 | TP group：沿第 1 维变化 |
+|---:|---|---|
+| 0 | `[0, 2]` | `[0, 1]` |
+| 1 | `[1, 3]` | `[0, 1]` |
+| 2 | `[0, 2]` | `[2, 3]` |
+| 3 | `[1, 3]` | `[2, 3]` |
+
+例如 rank 0 执行：
+
+```python
+dist.all_reduce(value, group=dp_group)  # 只与 rank 2 通信
+dist.all_reduce(value, group=tp_group)  # 只与 rank 1 通信
+```
+
+这里不再需要手动枚举 `[[0, 2], [1, 3]]`、循环调用 `dist.new_group()`，因为 `DeviceMesh` 已按网格
+维度管理这些底层 group。区别是：本项目的手写版本方便观察“谁和谁通信”；`DeviceMesh` 更适合让
+FSDP、DTensor、Tensor Parallel 等 PyTorch API 使用命名的 mesh 维度。
+
+**SPMD 约束**：四个 rank 必须使用同一个 `mesh_shape=(2, 2)`、相同的维度名称和顺序
+`("dp", "tp")`。不能让 rank 0 构造二维 `(2, 2)` mesh、rank 1 构造一维 `(4,)` mesh；两边对
+通信组成员的理解不同，初始化或后续 collective 可能一直等待。
+
+当前项目的 FSDP 脚本只需要一维 DP mesh：
+
+```python
+mesh = init_device_mesh("cuda", (world_size,), mesh_dim_names=("dp",))
+```
+
+例如两卡时它表示 `[rank 0, rank 1]`；FSDP 用这条 DP 维度决定参数如何分片和在哪些 rank 间通信。
 
 ## 实验 A：先在 CPU 上看分组
 
@@ -390,7 +513,7 @@ DP groups: [[0, 2], [1, 3]]
 ## 实验 B：四张卡实际通信
 
 ```bash
-.venv/bin/torchrun --standalone --nproc_per_node=4 \
+torchrun --standalone --nproc_per_node=4 \
   scripts/rank_topology.py --dp 2 --tp 2
 ```
 

@@ -95,6 +95,12 @@ class ParallelTopology:
             # 构建键：排除当前维度，保留其他维度的坐标
             key = tuple(value for index, value in enumerate(coordinate) if DIMENSIONS[index] != dimension)
             buckets.setdefault(key, []).append(rank)
+        '''
+        buckets = {
+            (0, 0, 0, 0): [0, 1],
+            (1, 0, 0, 0): [2, 3],
+        }
+        '''
         return [buckets[key] for key in sorted(buckets)]
 
     def describe(self) -> str:
