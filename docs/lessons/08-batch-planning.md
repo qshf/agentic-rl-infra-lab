@@ -60,7 +60,7 @@ rank 生成同数目的 microbatch。它只重排索引，不改 `LearnerSample`
 
 ```bash
 cd /Users/qshf/my-project/agentic-rl-infra-lab
-python3 scripts/batch_plan_contract.py
+python3 scripts/08_batch_plan_contract.py
 ```
 
 实验验证：

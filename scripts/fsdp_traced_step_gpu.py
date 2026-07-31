@@ -1,6 +1,6 @@
 """V14 GPU 实验：给真实 FSDP2 训练步打相位计时 → LearnerTrace。
 
-用两卡 torchrun 启动。复用 ``fsdp_one_step`` 的真实模型与 response-only 更新，把一次 learner
+用两卡 torchrun 启动。复用 ``02_fsdp_one_step`` 的真实模型与 response-only 更新，把一次 learner
 更新拆成五个有不同优化手段的相位分别计时：batch 准备、old log-prob 重算、forward/backward、
 optimizer、权重发布（全参数 all-gather）。多步聚合用 ``summarize_learner_traces``——总 token /
 总秒，而不是对每步的 rate 取平均。
@@ -12,6 +12,7 @@ optimizer、权重发布（全参数 all-gather）。多步聚合用 ``summarize
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import sys
 import time
@@ -21,7 +22,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import fsdp_one_step as fsdp  # noqa: E402
+_FSDP_SPEC = importlib.util.spec_from_file_location(
+    "fsdp_one_step", Path(__file__).with_name("02_fsdp_one_step.py")
+)
+assert _FSDP_SPEC is not None and _FSDP_SPEC.loader is not None
+fsdp = importlib.util.module_from_spec(_FSDP_SPEC)
+sys.modules[_FSDP_SPEC.name] = fsdp
+_FSDP_SPEC.loader.exec_module(fsdp)
 from agentic_rl_infra_lab.learner_metrics import LearnerTrace, summarize_learner_traces  # noqa: E402
 
 

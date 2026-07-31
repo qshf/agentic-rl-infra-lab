@@ -40,7 +40,7 @@ rollout 能否被算法接受。
 
 ```bash
 cd /Users/qshf/my-project/agentic-rl-infra-lab
-python3 scripts/weight_publish_contract.py
+python3 scripts/09_weight_publish_contract.py
 ```
 
 实验先只向 `engine-0` 传完全部 bucket，并确认 commit 被拒绝、两个 engine 仍停留在版本 0；随后

@@ -21,16 +21,16 @@ docs/03-blackwell-megatron-packing-decision.md # Blackwell/FA/Megatron 路线决
 src/agentic_rl_infra_lab/packing.py    # V7: 变长样本的 packing 数据契约
 src/agentic_rl_infra_lab/topology.py   # V8: DP/TP/PP/CP/EP rank group
 src/agentic_rl_infra_lab/metrics.py    # V9: 实验记录与吞吐计算
-scripts/packing_contract.py            # 无 GPU 的语义实验
-scripts/rank_topology.py               # torchrun/NCCL 集体通信实验
-scripts/fsdp_one_step.py               # torchrun/FSDP2/真实 Qwen 一步训练
-scripts/throughput_baseline.py         # 单卡真实训练吞吐基线
-scripts/learner_batch_contract.py      # V10: causal learner 输入 ABI 契约
-scripts/batch_plan_contract.py         # V11: DP batch 与梯度累积契约
-scripts/weight_publish_contract.py     # V12: 分桶与原子权重发布契约
-scripts/checkpoint_manifest_contract.py # V13: checkpoint 恢复元数据契约
-scripts/learner_trace_contract.py      # V14: learner 阶段性能观测契约
-scripts/megatron_te_thd_spike.py       # THD + cu_seqlens attention correctness spike
+scripts/01_packing_contract.py            # 第 1 课：无 GPU 的语义实验
+scripts/02_fsdp_one_step.py               # 第 2 课：torchrun/FSDP2/真实 Qwen 一步训练
+scripts/03_rank_topology.py               # 第 3 课：torchrun/NCCL 集体通信实验
+scripts/04_megatron_te_thd_spike.py       # 第 4 课：THD + cu_seqlens attention correctness spike
+scripts/05_throughput_baseline.py         # 单卡真实训练吞吐基线
+scripts/07_learner_batch_contract.py      # V10: causal learner 输入 ABI 契约
+scripts/08_batch_plan_contract.py         # V11: DP batch 与梯度累积契约
+scripts/09_weight_publish_contract.py     # V12: 分桶与原子权重发布契约
+scripts/10_checkpoint_manifest_contract.py # V13: checkpoint 恢复元数据契约
+scripts/11_learner_trace_contract.py      # V14: learner 阶段性能观测契约
 scripts/server_setup.sh                # 5090 独立环境初始化
 scripts/run_5090_labs.sh               # 5090 实验顺序
 docker/                                # source-aligned FlashAttention GPU sandbox
@@ -45,8 +45,8 @@ Blackwell 后端决策开始读；它是完成 packed attention 小课后的故�
 
 ```bash
 cd /Users/qshf/my-project/agentic-rl-infra-lab
-python3 scripts/packing_contract.py
-python3 scripts/rank_topology.py --dry-run --dp 2 --tp 2
+python3 scripts/01_packing_contract.py
+python3 scripts/03_rank_topology.py --dry-run --dp 2 --tp 2
 uv run --extra dev pytest -q
 ```
 
@@ -80,7 +80,7 @@ docker exec \
   -e NVTE_DEBUG=1 \
   -e NVTE_DEBUG_LEVEL=2 \
   agentic-rl-te-cudnn-lab \
-  python scripts/megatron_te_thd_spike.py --lengths 128,96 --heads 4 --head-dim 64
+  python scripts/04_megatron_te_thd_spike.py --lengths 128,96 --heads 4 --head-dim 64
 ```
 
 Qwen/FSDP 或吞吐实验需要足够的空闲显存；当前有服务占用的 GPU 不能因为容器可见而自动用于

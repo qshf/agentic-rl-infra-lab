@@ -23,7 +23,7 @@ flowchart LR
 层，有的切长序列，还有的切 MoE expert。本课把这些理论分成五个独立小节；每节都先说明它要解决的
 实际问题，再引入缩写和通信。
 
-> 本项目的 [`rank_topology.py`](../../scripts/rank_topology.py) 是教学用的确定性排列，用来验证
+> 本项目的 [`03_rank_topology.py`](../../scripts/03_rank_topology.py) 是教学用的确定性排列，用来验证
 > group 成员和 collective；它**不声称**与 Megatron 内部 rank 编号完全相同。
 
 ## 独立理论 1：先复制模型，再分训练数据，数据并行（DP）
@@ -496,7 +496,7 @@ mesh = init_device_mesh("cuda", (world_size,), mesh_dim_names=("dp",))
 ## 实验 A：先在 CPU 上看分组
 
 ```bash
-python3 scripts/rank_topology.py --dry-run --dp 2 --tp 2
+python3 scripts/03_rank_topology.py --dry-run --dp 2 --tp 2
 ```
 
 预期重点输出：
@@ -514,7 +514,7 @@ DP groups: [[0, 2], [1, 3]]
 
 ```bash
 torchrun --standalone --nproc_per_node=4 \
-  scripts/rank_topology.py --dp 2 --tp 2
+  scripts/03_rank_topology.py --dp 2 --tp 2
 ```
 
 每个 group 做一次 `all_reduce(rank)`。例如 group `[0,2]` 的结果应为 `2`，因为 $0+2=2$。

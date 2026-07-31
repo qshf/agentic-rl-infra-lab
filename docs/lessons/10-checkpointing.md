@@ -43,7 +43,7 @@ size，并要求调用方显式开启 reshard 策略。
 
 ```bash
 cd /Users/qshf/my-project/agentic-rl-infra-lab
-python3 scripts/checkpoint_manifest_contract.py
+python3 scripts/10_checkpoint_manifest_contract.py
 ```
 
 实验写入并读取一个 CPU manifest，确认 `global_step`、`next_rollout_id` 和四类必需组件完整保留；随后

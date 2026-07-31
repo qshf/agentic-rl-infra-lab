@@ -20,7 +20,7 @@ cu_seqlens: [0, 5, 8]
 本课配套的 GPU correctness spike 是：
 
 ```text
-scripts/megatron_te_thd_spike.py
+scripts/04_megatron_te_thd_spike.py
 ```
 
 它不训练模型、不测吞吐；它只证明 `PackedSeqParams` 使用的 THD 边界字段可被 Transformer Engine（TE）
@@ -207,7 +207,7 @@ TE 的 fused kernel 读取 `cu_seqlens` 后按块处理有效 token；逻辑上�
 
 ## 脚本如何验证正确性
 
-按 `scripts/megatron_te_thd_spike.py` 的执行顺序，验证分为两条互不干扰的计算链：
+按 `scripts/04_megatron_te_thd_spike.py` 的执行顺序，验证分为两条互不干扰的计算链：
 
 ```text
 同一份随机 Q/K/V 数值
@@ -314,7 +314,7 @@ docker exec \
   -e NVTE_DEBUG=1 \
   -e NVTE_DEBUG_LEVEL=2 \
   agentic-rl-te-cudnn-lab \
-  python scripts/megatron_te_thd_spike.py --lengths 128,96 --heads 4 --head-dim 64
+  python scripts/04_megatron_te_thd_spike.py --lengths 128,96 --heads 4 --head-dim 64
 ```
 
 `--gpus all` 只让容器看见全部 GPU，不会为训练腾出显存。先用 `nvidia-smi` 选择空闲物理卡；该选择

@@ -1,6 +1,6 @@
 # FSDP 代码走读：rank、DTensor 与参数分片
 
-> 本文对应 [`scripts/fsdp_one_step.py`](../scripts/fsdp_one_step.py) 的模型加载与单步验证代码。
+> 本文对应 [`scripts/02_fsdp_one_step.py`](../../scripts/02_fsdp_one_step.py) 的模型加载与单步验证代码。
 > 主问题：4 个训练进程如何从一个完整 checkpoint 得到各自的 GPU 参数分片，以及代码如何验证分片参数被更新？
 
 相关背景见 [FSDP 原理与超大模型初始化](fsdp-principles-large-model-initialization.md) 和
@@ -244,5 +244,5 @@ checkpoint 作为来源，FSDP 将其分发为各 GPU 的 `DTensor` 分片。训
 
 ## 上接 / 下启
 
-- 上接：先理解 [_wrap_fsdp()](../scripts/fsdp_one_step.py) 为什么按 block 从内到外调用 `fully_shard()`，以及一次 forward/backward 的 all-gather 与 reduce-scatter。
+- 上接：先理解 [_wrap_fsdp()](../../scripts/02_fsdp_one_step.py) 为什么按 block 从内到外调用 `fully_shard()`，以及一次 forward/backward 的 all-gather 与 reduce-scatter。
 - 下启：当 rank 0 的 CPU 也容纳不下完整 checkpoint 时，不能继续依赖本方案；应预转换为 Distributed Checkpoint，让各 rank 从磁盘读取自己的分片。

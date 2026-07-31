@@ -35,7 +35,7 @@ weight sync：将 learner 的新权重提供给后续 rollout
 
 ```bash
 cd /home/ubuntu/agentic-rl-infra-lab
-.venv/bin/python scripts/throughput_baseline.py \
+.venv/bin/python scripts/05_throughput_baseline.py \
   --model-path /home/ubuntu/models/Qwen/Qwen3-0.6B \
   --batch-size 1 --seq-len 512 \
   --output runs/v9_baselines.jsonl

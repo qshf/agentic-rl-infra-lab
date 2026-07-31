@@ -52,7 +52,7 @@ optimizer：  每个 rank 只更新自己拥有的参数分片及 optimizer stat
 
 这里的 FSDP 单元通常是一层 Transformer block，而不是整个模型。逐层调用 `fully_shard()`，
 最后再调用根模型，能让 all-gather 的粒度保持在单层附近；若只给整个根模型调用一次，某一时刻
-需要凑齐的参数会更大，峰值显存也更高。`scripts/fsdp_one_step.py` 的 `_wrap_fsdp()` 正是先处理
+需要凑齐的参数会更大，峰值显存也更高。`scripts/02_fsdp_one_step.py` 的 `_wrap_fsdp()` 正是先处理
 decoder layer、再处理根模型。
 
 因此，单卡峰值显存仍近似包含：本 rank 的分片状态 + 当前完整 FSDP 单元 + activation +
@@ -64,7 +64,7 @@ decoder layer、再处理根模型。
 “训练时参数被分片”与“模型初始化时任何设备都不必放下完整模型”是两件事。许多初学实现会先
 按普通方式加载预训练模型、再调用 FSDP；如果模型已经无法放进单张 GPU，FSDP 来得太晚。
 
-本项目的 `fsdp_one_step.py` 使用的是**CPU 全量引导**，流程如下：
+本项目的 `02_fsdp_one_step.py` 使用的是**CPU 全量引导**，流程如下：
 
 ```text
 每个 rank 在 CPU 上加载完整 Qwen 权重
@@ -145,7 +145,7 @@ docker exec agentic-rl-te-cudnn-lab bash -lc '
   test -f /models/Qwen3-0.6B/config.json
   cd /workspace/agentic-rl-infra-lab
   torchrun --standalone --nproc_per_node=2 \
-    scripts/fsdp_one_step.py --model-path /models/Qwen3-0.6B
+    scripts/02_fsdp_one_step.py --model-path /models/Qwen3-0.6B
 '
 ```
 
@@ -156,7 +156,7 @@ docker exec agentic-rl-te-cudnn-lab bash -lc '
 
 ```bash
 torchrun --standalone --nproc_per_node=2 \
-  scripts/fsdp_one_step.py --model-path Qwen/Qwen3-0.6B
+  scripts/02_fsdp_one_step.py --model-path Qwen/Qwen3-0.6B
 ```
 
 例如，把宿主机路径 `/home/ubuntu/models/Qwen/Qwen3-0.6B` 直接传给未挂载模型的容器时，

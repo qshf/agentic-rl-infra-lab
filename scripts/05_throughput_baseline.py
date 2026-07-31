@@ -47,7 +47,7 @@ def _require_cuda() -> Any:
     import torch
 
     if not torch.cuda.is_available():
-        raise RuntimeError("throughput_baseline requires a CUDA GPU")
+        raise RuntimeError("05_throughput_baseline requires a CUDA GPU")
     return torch
 
 

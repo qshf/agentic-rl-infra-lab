@@ -60,7 +60,7 @@ targets: [x1, x2, x3]
 
 ```bash
 cd /Users/qshf/my-project/agentic-rl-infra-lab
-python3 scripts/learner_batch_contract.py
+python3 scripts/07_learner_batch_contract.py
 ```
 
 实验构造一段含 context、可训练生成 token 和非训练 token 的序列，并验证：

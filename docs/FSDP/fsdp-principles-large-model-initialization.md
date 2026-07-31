@@ -200,7 +200,7 @@ all-gather 当前层，再让每张卡用**不同 batch**独立执行完整层�
 
 ## 3. FSDP2 的最小包装骨架
 
-以下代码是对本项目 [`_wrap_fsdp()`](../scripts/fsdp_one_step.py) 的抽象。重点是**从内到外**先
+以下代码是对本项目 [`_wrap_fsdp()`](../../scripts/02_fsdp_one_step.py) 的抽象。重点是**从内到外**先
 分片 block，再分片根模型；optimizer 必须在分片之后创建，因为参数已变为 `DTensor`。
 
 ```python
@@ -242,7 +242,7 @@ flowchart TD
 
 ### 4.1 当前项目：CPU 全量引导
 
-[`scripts/fsdp_one_step.py`](../scripts/fsdp_one_step.py) 为了教学直接：每个 rank 通过
+[`scripts/02_fsdp_one_step.py`](../../scripts/02_fsdp_one_step.py) 为了教学直接：每个 rank 通过
 `AutoModelForCausalLM.from_pretrained()` 在 CPU 构建完整 Qwen，保存完整 `state_dict`，再调用
 `fully_shard()`，最后由 rank 0 广播状态。
 

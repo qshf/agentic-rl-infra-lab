@@ -40,7 +40,7 @@ overlap 是算法/调度层的决定。
 
 ```bash
 cd /Users/qshf/my-project/agentic-rl-infra-lab
-python3 scripts/learner_trace_contract.py
+python3 scripts/11_learner_trace_contract.py
 ```
 
 实验构造两条 trace，验证阶段时间相加、发布时间单列，以及汇总率使用总 token / 总秒数。

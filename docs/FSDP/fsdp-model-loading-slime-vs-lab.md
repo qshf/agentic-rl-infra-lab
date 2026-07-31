@@ -6,7 +6,7 @@
 核心问题：训练期参数已经分片，但**初始化时**总要先把权重从磁盘读进来。不同方案的差别在于——
 完整权重会不会、在哪一层（磁盘/CPU/GPU）、出现几份。这决定了模型能扩到多大。
 
-## 方案 A：每个 rank 各自全量加载（本项目 `fsdp_one_step.py`）
+## 方案 A：每个 rank 各自全量加载（本项目 `02_fsdp_one_step.py`）
 
 每个 rank 各自 `from_pretrained()` 在 CPU 建完整模型 → `fully_shard()` → 所有 rank `to_empty` 只开自己分片的
 GPU 存储 → `set_model_state_dict(broadcast_from_rank0=True)` 由 rank 0 切片广播填充。

@@ -1,6 +1,6 @@
 """V12 GPU 实验：FSDP2 分片参数 all-gather → 分桶 → 版本化发布计时。
 
-用两卡 torchrun 启动。它复用 ``fsdp_one_step`` 的真实模型加载与 FSDP2 分片，然后把
+用两卡 torchrun 启动。它复用 ``02_fsdp_one_step`` 的真实模型加载与 FSDP2 分片，然后把
 learner 侧“把新权重发布给 rollout”的过程做实：
 
 1. 按参数真实字节数分桶（复用 ``plan_parameter_buckets``，保持张量完整）。
@@ -15,6 +15,7 @@ learner 侧“把新权重发布给 rollout”的过程做实：
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import sys
 import time
@@ -24,7 +25,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import fsdp_one_step as fsdp  # noqa: E402  复用真实模型加载/分片
+_FSDP_SPEC = importlib.util.spec_from_file_location(
+    "fsdp_one_step", Path(__file__).with_name("02_fsdp_one_step.py")
+)
+assert _FSDP_SPEC is not None and _FSDP_SPEC.loader is not None
+fsdp = importlib.util.module_from_spec(_FSDP_SPEC)
+sys.modules[_FSDP_SPEC.name] = fsdp
+_FSDP_SPEC.loader.exec_module(fsdp)
 from agentic_rl_infra_lab.weight_publishing import (  # noqa: E402
     ParameterSpec,
     RolloutReplica,

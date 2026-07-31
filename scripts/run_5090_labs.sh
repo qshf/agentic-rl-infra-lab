@@ -17,11 +17,11 @@ fi
 export PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
 
 "$PYTHON" scripts/server_preflight.py
-"$PYTHON" scripts/packing_contract.py
+"$PYTHON" scripts/01_packing_contract.py
 
-torchrun --standalone --nproc_per_node=4 scripts/rank_topology.py --dp 2 --tp 2
-torchrun --standalone --nproc_per_node=2 scripts/fsdp_one_step.py --model-path "$MODEL_PATH"
-"$PYTHON" scripts/throughput_baseline.py \
+torchrun --standalone --nproc_per_node=4 scripts/03_rank_topology.py --dp 2 --tp 2
+torchrun --standalone --nproc_per_node=2 scripts/02_fsdp_one_step.py --model-path "$MODEL_PATH"
+"$PYTHON" scripts/05_throughput_baseline.py \
   --model-path "$MODEL_PATH" \
   --batch-size 1 \
   --seq-len 512 \

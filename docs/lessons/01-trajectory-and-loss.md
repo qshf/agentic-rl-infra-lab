@@ -30,7 +30,7 @@ policy objective。因此，“先对每条轨迹求 masked mean，再对轨迹�
 `pack_sequences` 内部，而是在 loss 计算中定义。
 
 packing 与该规则的关系是一个数据契约：无论轨迹以原始列表保存，还是被拼接进 flat buffer，
-每条轨迹在最终 loss 中的权重都必须不变。`scripts/packing_contract.py` 会先打包、再解包，
+每条轨迹在最终 loss 中的权重都必须不变。`scripts/01_packing_contract.py` 会先打包、再解包，
 并比较两种布局下的 policy objective；两者必须一致。
 
 将来接入真正的 packed GPU 训练时，不能对 flat buffer 中的所有有效 token 直接做一次
@@ -41,7 +41,7 @@ packing 与该规则的关系是一个数据契约：无论轨迹以原始列表
 
 ```bash
 cd /Users/qshf/my-project/agentic-rl-infra-lab
-python3 scripts/packing_contract.py
+python3 scripts/01_packing_contract.py
 ```
 
 你会看到类似：

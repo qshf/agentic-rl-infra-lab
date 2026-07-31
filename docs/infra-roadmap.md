@@ -5,11 +5,11 @@
 
 | 版本 | 主题 | 理论产物 | 可执行验收 |
 |---|---|---|---|
-| V10 | learner 输入 ABI | causal target 坐标、字段对齐、行为策略版本 | `learner_batch_contract.py` CPU 契约实验（已完成） |
-| V11 | learner 数据面调度 | global/micro batch、梯度累积、DP 长度均衡 | `batch_plan_contract.py` CPU 契约实验（已完成） |
-| V12 | 权重发布 | FSDP 分片、全量视图、分桶传输、原子版本发布 | `weight_publish_contract.py` CPU 状态机实验；GPU 传输 preflight（已完成 CPU 部分） |
-| V13 | checkpoint 与恢复 | 分片 model/optimizer/scheduler/RNG 状态、恢复游标 | `checkpoint_manifest_contract.py` CPU 契约实验；FSDP checkpoint smoke test（已完成 CPU 部分） |
-| V14 | 性能观测 | learner 阶段计时、关键路径、端到端指标边界 | `learner_trace_contract.py` CPU 分母与阶段检查（已完成） |
+| V10 | learner 输入 ABI | causal target 坐标、字段对齐、行为策略版本 | `07_learner_batch_contract.py` CPU 契约实验（已完成） |
+| V11 | learner 数据面调度 | global/micro batch、梯度累积、DP 长度均衡 | `08_batch_plan_contract.py` CPU 契约实验（已完成） |
+| V12 | 权重发布 | FSDP 分片、全量视图、分桶传输、原子版本发布 | `09_weight_publish_contract.py` CPU 状态机实验；GPU 传输 preflight（已完成 CPU 部分） |
+| V13 | checkpoint 与恢复 | 分片 model/optimizer/scheduler/RNG 状态、恢复游标 | `10_checkpoint_manifest_contract.py` CPU 契约实验；FSDP checkpoint smoke test（已完成 CPU 部分） |
+| V14 | 性能观测 | learner 阶段计时、关键路径、端到端指标边界 | `11_learner_trace_contract.py` CPU 分母与阶段检查（已完成） |
 
 ## 边界
 
