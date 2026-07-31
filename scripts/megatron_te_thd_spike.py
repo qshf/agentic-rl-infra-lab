@@ -55,6 +55,12 @@ def max_abs_error(actual: torch.Tensor, expected: torch.Tensor) -> float:
     return float((actual.float() - expected.float()).abs().max().item())
 
 
+def require_finite(name: str, tensor: torch.Tensor) -> None:
+    """Reject non-finite results before reducing errors to a scalar."""
+    if not torch.isfinite(tensor).all():
+        raise AssertionError(f"{name} contains NaN or infinity")
+
+
 def main() -> None:
     parser = ArgumentParser()
     parser.add_argument("--lengths", default="128,96", help="Comma-separated packed sequence lengths")
@@ -76,8 +82,8 @@ def main() -> None:
     cu_seqlens = torch.tensor(offsets, device=device, dtype=torch.int32)
     total_tokens, heads, head_dim = sum(lengths), args.heads, args.head_dim
 
-    # This object is the Megatron contract passed through model layers. TE's
-    # public API consumes the same fields explicitly in this isolated spike.
+    # Megatron uses these fields in PackedSeqParams. This isolated spike passes
+    # them to TE explicitly, without exercising Megatron model-layer plumbing.
     packed = PackedSeqParams(
         qkv_format="thd",
         cu_seqlens_q=cu_seqlens,
@@ -139,6 +145,18 @@ def main() -> None:
     reference_loss = reference_output.float().square().mean() # [total_tokens, heads, head_dim] -> scalar
     reference_loss.backward()
 
+    for name, tensor in {
+        "TE output": output_thd,
+        "reference output": reference_output,
+        "TE query gradient": query.grad,
+        "TE key gradient": key.grad,
+        "TE value gradient": value.grad,
+        "reference query gradient": ref_query.grad,
+        "reference key gradient": ref_key.grad,
+        "reference value gradient": ref_value.grad,
+    }.items():
+        require_finite(name, tensor)
+
     result = SpikeResult(
         gpu_name=torch.cuda.get_device_name(device),
         compute_capability=torch.cuda.get_device_capability(device),
@@ -165,8 +183,8 @@ def main() -> None:
         result.k_grad_max_abs_error,
         result.v_grad_max_abs_error,
     ]
-    if not torch.isfinite(query.grad).all() or result.te_grad_norm == 0.0:
-        raise AssertionError("TE backward produced invalid or zero Q gradients")
+    if max(lengths) > 1 and result.te_grad_norm == 0.0:
+        raise AssertionError("TE backward produced zero Q gradients")
     if max(errors) > tolerance:
         raise AssertionError(f"packed/reference parity error {max(errors):.6f} > {tolerance}")
     print("PASSED: TE THD forward/backward and per-sequence parity", flush=True)

@@ -23,8 +23,9 @@ cu_seqlens: [0, 5, 8]
 scripts/megatron_te_thd_spike.py
 ```
 
-它不训练模型、不测吞吐；它只证明 Megatron 的 packed 数据契约能被 Transformer Engine（TE）正确
-执行，并且 forward 与 backward 都和逐条序列的 PyTorch 参考实现一致。
+它不训练模型、不测吞吐；它只证明 `PackedSeqParams` 使用的 THD 边界字段可被 Transformer Engine（TE）
+正确执行，并且 forward 与 backward 都和逐条序列的 PyTorch 参考实现一致。它不验证 Megatron 模型层
+是否正确传递这些字段。
 
 ## 先记住 THD
 
@@ -266,7 +267,9 @@ L = \frac{1}{N}\sum_{i=1}^{N} y_i^2
 $$
 
 其中 $y_i$ 是 attention 输出元素。这里不是语言模型训练的真实 loss；它只保证每个输出元素都参与
-反向传播，从而能够检查 Q/K/V 的梯度是否有限、非零且与 reference 一致。
+反向传播，从而能够检查 Q/K/V 的梯度是否有限且与 reference 一致。默认输入下，脚本还要求 TE 的 Q
+梯度范数非零，以确认反向图确实被执行；K/V 的梯度不以“非零”作为通用条件，因为长度为 1 的 causal
+sequence 中 Q/K 梯度可以合法地为零。
 
 ### 4. reference 绝不跨越序列边界
 
@@ -283,26 +286,25 @@ key.grad        vs ref_key.grad
 value.grad      vs ref_value.grad
 ```
 
-最大绝对误差阈值为 `0.08`，以容纳 BF16 与不同 fused kernel 的数值舍入误差；同时 Q 梯度必须全部
-有限且范数非零。
+最大绝对误差阈值为 `0.08`，以容纳 BF16 与不同 fused kernel 的数值舍入误差。比较前，脚本会分别
+检查 TE 与 reference 的 output、Q/K/V 梯度全部有限；同时默认输入下 TE 的 Q 梯度范数必须非零。
 
 ## 在 5090 上运行
 
-首次构建系统 cuDNN 9.25 的实验镜像：
+首次构建时，先构建 TE 基础镜像，再构建系统 cuDNN 9.25 的实验镜像。以下命令在 Docker **宿主机**的
+仓库根目录执行；`/workspace/agentic-rl-infra-lab` 是容器内路径，不能作为宿主机路径假定。
 
 ```bash
-cd /workspace/agentic-rl-infra-lab
+cd /path/to/agentic-rl-infra-lab
+bash docker/build_te_spike.sh
 bash docker/build_te_cudnn_system_spike.sh
 bash docker/start_te_cudnn_system_lab.sh
 ```
 
-在仓库根目录运行。脚本默认参数就是 `[128,96]`、4 heads、每 head 64 维，因此下列两条命令等价：
+这个 spike 不读取模型，因此启动容器不需要 Qwen 路径。若后续要运行 FSDP/Qwen 实验，再将模型目录作为
+`start_te_cudnn_system_lab.sh` 的第一个参数传入。
 
-```bash
-python scripts/megatron_te_thd_spike.py
-python scripts/megatron_te_thd_spike.py --lengths 128,96 --heads 4 --head-dim 64
-```
-
+脚本默认参数就是 `[128,96]`、4 heads、每 head 64 维；下方的容器命令可省略参数而使用这些默认值。
 从宿主机指定一张空闲物理卡，并禁用当前不通过的 FA4 varlen 自动路径：
 
 ```bash
@@ -345,8 +347,8 @@ PASSED: TE THD forward/backward and per-sequence parity
 | `qkv_format` | `thd` | 验证的是 packed THD 路径，而非普通 dense attention。 |
 | `cu_seqlens` | `[0, 128, 224]` | 边界必须由输入 lengths 的 prefix sum 决定。 |
 | `te_output_shape` | `[224, 256]` | 验证 $T=224$ 和 $H \times D=256$ 的输出接口。 |
-| `*_max_abs_error` | 最大值不超过 `0.08` | TE 与逐序列 reference 的输出/梯度在 BF16 容差内一致。 |
-| `te_grad_norm` | 有限且非零 | TE backward 实际计算了 Q 的梯度。 |
+| `*_max_abs_error` | 最大值不超过 `0.08` | 在 output 和所有 Q/K/V 梯度均有限后，TE 与逐序列 reference 在 BF16 容差内一致。 |
+| `te_grad_norm` | 有限且非零（默认输入） | TE backward 实际计算了 Q 的梯度；长度为 1 的 sequence 不适用这个额外探针。 |
 | `peak_memory_bytes` | 仅记录，不作为性能结论 | 这是本次小 attention spike 的峰值分配，不是完整模型显存。 |
 | 最后一行 | 必须出现 `PASSED` | 所有数值与梯度检查都通过。 |
 
@@ -356,8 +358,8 @@ PASSED: TE THD forward/backward and per-sequence parity
 ## 后端日志与失败排查
 
 启用 `NVTE_DEBUG=1`、`NVTE_DEBUG_LEVEL=2` 后，TE 日志应记录实际 backend 与 QKV layout。当前经过
-验证的 5090 learner 实验路径是：系统 cuDNN 9.25 + `NVTE_FLASH_ATTN=0`，此时 TE 可选择 cuDNN
-fused attention 并完成本脚本的 forward/backward/parity。
+验证的 5090 **attention-spike 环境**是：系统 cuDNN 9.25 + `NVTE_FLASH_ATTN=0`，此时 TE 可选择 cuDNN
+fused attention 并完成本脚本的 forward/backward/parity。它仍不是完整 learner 验证。
 
 不要只因看到 `Selected backend = FusedAttention` 或能 `import transformer_engine` 就判定成功；唯一的
 硬验收是本脚本最终打印：

@@ -156,7 +156,8 @@ dtype：BF16
 ### 硬验收
 
 1. `Transformer Engine DotProductAttention` 完成 forward。
-2. 对输出构造标量 loss，`loss.backward()` 完成，且 Q/K/V gradient 非零且有限。
+2. 对输出构造标量 loss，`loss.backward()` 完成，且 Q/K/V gradient 全部有限、与 reference 一致；默认
+   输入额外要求 Q gradient 非零。长度为 1 的 causal sequence 中 Q/K gradient 可以合法地为零。
 3. `NVTE_DEBUG` 输出实际 backend；禁止只凭 import 成功判定。
 4. 与 padding baseline 比较，样本 A/B 的 attention 输出、loss 与 gradient 在允许的 BF16 误差内一致。
 

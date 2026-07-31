@@ -56,12 +56,14 @@ GPU 运行顺序与教材一致：先 NCCL group，再 FSDP 单步，最后吞�
 自动路径：
 
 ```bash
+bash docker/build_te_spike.sh
 bash docker/build_te_cudnn_system_spike.sh
 bash docker/start_te_cudnn_system_lab.sh
 docker exec -it agentic-rl-te-cudnn-lab bash
 ```
 
-该常驻容器通过 `--gpus all` 看见全部 GPU，但不会在启动时占用显存。单卡实验在运行时选择
+THD spike 不需要模型目录；FSDP/Qwen 实验才应将模型目录作为启动脚本的第一个参数。该常驻容器通过
+`--gpus all` 看见全部 GPU，但不会在启动时占用显存。单卡实验在运行时选择
 一张空闲卡；容器内的 `cuda:0` 会映射为这个选择的物理卡：
 
 ```bash
