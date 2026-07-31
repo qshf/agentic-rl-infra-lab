@@ -20,6 +20,11 @@ Megatron 集群，而是先能回答这些问题：
 | 4 | [packed attention](lessons/04-packed-attention.md) | `megatron_te_thd_spike.py` | `cu_seqlens` 如何隔离样本 |
 | 5 | [吞吐定位](lessons/05-throughput.md) | `throughput_baseline.py` | 如何测而不是猜瓶颈 |
 | 6 | [接回 Agentic RL](lessons/06-agentic-rl-integration.md) | train-only step | 怎样逐步接入真实 rollout |
+| 7 | [learner 输入 ABI](lessons/07-learner-input-abi.md) | `learner_batch_contract.py` | 算法字段如何与 causal learner target 对齐 |
+| 8 | [batch 计划](lessons/08-batch-planning.md) | `batch_plan_contract.py` | global batch 如何拆成 DP microbatch |
+| 9 | [权重发布](lessons/09-weight-publishing.md) | `weight_publish_contract.py` | learner 如何完整且原子地发布新权重 |
+| 10 | [checkpoint 与恢复](lessons/10-checkpointing.md) | `checkpoint_manifest_contract.py` | 分布式训练如何可恢复地继续 |
+| 11 | [learner 性能观测](lessons/11-learner-observability.md) | `learner_trace_contract.py` | learner 内部每个阶段的耗时和分母 |
 
 ## 延伸阅读
 

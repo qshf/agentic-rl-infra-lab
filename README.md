@@ -15,6 +15,8 @@ trajectory data contract -> distributed process groups -> measured throughput
 ```text
 docs/01-training-infra-textbook.md     # 中文教材与实验顺序
 docs/lessons/                          # 按理论和实验拆分的零基础小课
+docs/infra-roadmap.md                  # V10-V14 learner 基础设施迭代计划
+docs/v10-v14-worklog.md                # 本次 V10-V14 工作记录与后续 GPU 集成项
 docs/03-blackwell-megatron-packing-decision.md # Blackwell/FA/Megatron 路线决策
 src/agentic_rl_infra_lab/packing.py    # V7: 变长样本的 packing 数据契约
 src/agentic_rl_infra_lab/topology.py   # V8: DP/TP/PP/CP/EP rank group
@@ -23,6 +25,11 @@ scripts/packing_contract.py            # 无 GPU 的语义实验
 scripts/rank_topology.py               # torchrun/NCCL 集体通信实验
 scripts/fsdp_one_step.py               # torchrun/FSDP2/真实 Qwen 一步训练
 scripts/throughput_baseline.py         # 单卡真实训练吞吐基线
+scripts/learner_batch_contract.py      # V10: causal learner 输入 ABI 契约
+scripts/batch_plan_contract.py         # V11: DP batch 与梯度累积契约
+scripts/weight_publish_contract.py     # V12: 分桶与原子权重发布契约
+scripts/checkpoint_manifest_contract.py # V13: checkpoint 恢复元数据契约
+scripts/learner_trace_contract.py      # V14: learner 阶段性能观测契约
 scripts/megatron_te_thd_spike.py       # THD + cu_seqlens attention correctness spike
 scripts/server_setup.sh                # 5090 独立环境初始化
 scripts/run_5090_labs.sh               # 5090 实验顺序

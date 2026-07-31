@@ -8,6 +8,17 @@
 rollout 生成 + 工具等待 + learner 训练 + 权重同步 + 空闲等待
 ```
 
+这里的 **learner（训练端）** 接收 rollout 产生的 trajectory，计算训练 loss，执行
+forward、backward 和 optimizer step，并产出新权重。它不负责生成轨迹或调用工具：
+
+```text
+rollout：用当前策略与环境交互，生成 trajectory
+learner：用 trajectory 更新策略参数
+weight sync：将 learner 的新权重提供给后续 rollout
+```
+
+本课的 learner 基线只测训练路径，不包含真实 rollout、奖励计算或 GRPO。
+
 先把 learner 单独测出来，才能知道慢是否来自训练。
 
 ## 只记录三个数字就能起步
