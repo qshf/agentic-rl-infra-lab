@@ -46,9 +46,9 @@ def padded_reference(
         k = key[start:end].permute(1, 0, 2).unsqueeze(0)
         v = value[start:end].permute(1, 0, 2).unsqueeze(0)
         output = functional.scaled_dot_product_attention(q, k, v, is_causal=True) # [1, heads, seq_len, head_dim]
-        outputs.append(output.squeeze(0).permute(1, 0, 2))
+        outputs.append(output.squeeze(0).permute(1, 0, 2)) # [seq_len, heads, head_dim]
         start = end
-    return torch.cat(outputs, dim=0)
+    return torch.cat(outputs, dim=0) # [total_tokens, heads, head_dim]
 
 
 def max_abs_error(actual: torch.Tensor, expected: torch.Tensor) -> float:
@@ -126,17 +126,17 @@ def main() -> None:
         cu_seqlens_kv=packed.cu_seqlens_kv,
         max_seqlen_q=packed.max_seqlen_q,
         max_seqlen_kv=packed.max_seqlen_kv,
-    )
-    loss = output.float().square().mean()
+    ) # [total_tokens, hidden_size]
+    loss = output.float().square().mean() # [total_tokens, hidden_size] -> scalar
     loss.backward()
 
     # TE returns THD output as [total_tokens, hidden_size], while its Q/K/V
     # inputs use [total_tokens, heads, head_dim]. Restore the latter layout
     # only for comparison with the explicit per-sequence reference.
-    output_thd = output.reshape_as(query)
+    output_thd = output.reshape_as(query) # [total_tokens, heads, head_dim]
 
-    reference_output = padded_reference(ref_query, ref_key, ref_value, lengths)
-    reference_loss = reference_output.float().square().mean()
+    reference_output = padded_reference(ref_query, ref_key, ref_value, lengths) # [total_tokens, heads, head_dim]
+    reference_loss = reference_output.float().square().mean() # [total_tokens, heads, head_dim] -> scalar
     reference_loss.backward()
 
     result = SpikeResult(
