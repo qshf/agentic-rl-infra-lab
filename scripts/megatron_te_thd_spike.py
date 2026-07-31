@@ -37,14 +37,15 @@ def padded_reference(
     query: torch.Tensor, key: torch.Tensor, value: torch.Tensor, lengths: list[int]
 ) -> torch.Tensor:
     """Run causal attention separately per sequence, preserving packed boundaries."""
+    # query [seq_len, heads, head_dim], key [seq_len, heads, head_dim], value [seq_len, heads, head_dim]
     outputs: list[torch.Tensor] = []
     start = 0
     for length in lengths:
         end = start + length
-        q = query[start:end].permute(1, 0, 2).unsqueeze(0)
+        q = query[start:end].permute(1, 0, 2).unsqueeze(0) # [1, heads, seq_len, head_dim]
         k = key[start:end].permute(1, 0, 2).unsqueeze(0)
         v = value[start:end].permute(1, 0, 2).unsqueeze(0)
-        output = functional.scaled_dot_product_attention(q, k, v, is_causal=True)
+        output = functional.scaled_dot_product_attention(q, k, v, is_causal=True) # [1, heads, seq_len, head_dim]
         outputs.append(output.squeeze(0).permute(1, 0, 2))
         start = end
     return torch.cat(outputs, dim=0)
@@ -56,9 +57,9 @@ def max_abs_error(actual: torch.Tensor, expected: torch.Tensor) -> float:
 
 def main() -> None:
     parser = ArgumentParser()
-    parser.add_argument("--lengths", default="5,3", help="Comma-separated packed sequence lengths")
-    parser.add_argument("--heads", type=int, default=2)
-    parser.add_argument("--head-dim", type=int, default=8)
+    parser.add_argument("--lengths", default="128,96", help="Comma-separated packed sequence lengths")
+    parser.add_argument("--heads", type=int, default=4)
+    parser.add_argument("--head-dim", type=int, default=64)
     args = parser.parse_args()
 
     if not torch.cuda.is_available():
@@ -66,12 +67,12 @@ def main() -> None:
 
     torch.manual_seed(7)
     device = torch.device("cuda")
-    lengths = [int(value) for value in args.lengths.split(",")]
+    lengths = [int(value) for value in args.lengths.split(",")] # [128, 96]
     if not lengths or min(lengths) <= 0:
         raise ValueError("--lengths must contain positive integers")
     offsets = [0]
     for length in lengths:
-        offsets.append(offsets[-1] + length)
+        offsets.append(offsets[-1] + length) # [0, 128, 224]
     cu_seqlens = torch.tensor(offsets, device=device, dtype=torch.int32)
     total_tokens, heads, head_dim = sum(lengths), args.heads, args.head_dim
 

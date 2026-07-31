@@ -75,6 +75,9 @@ def main() -> None:
                 own_groups[dimension] = (members, group)
 
     # 测试每个进程组的通信：使用 all_reduce 验证
+    for k, (members, group) in own_groups.items():
+        print(f"rank {rank} own_groups: {k}={members}")
+
     for dimension, (members, group) in own_groups.items():
         # 将当前 rank 作为值
         value = torch.tensor(float(rank), device="cuda")
