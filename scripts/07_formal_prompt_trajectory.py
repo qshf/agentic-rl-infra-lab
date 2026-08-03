@@ -1,15 +1,19 @@
-"""Run the formal prompt -> answer trajectory contract without a GPU.
+"""Run the formal prompt -> answer trajectory contract, optionally with a real model.
 
 This lab shows the lesson 07 upstream boundary: a structured chat prompt (user
 input) plus its generated answer (LLM answer) are encoded through the model chat
 template, prompt/answer token ownership stays explicit, and the algorithm-side
-signals (``old_log_probs`` / ``advantages`` / ``returns``) are *collected with
-the sample at rollout time* -- the learner only re-aligns them to causal
-targets.
+signal ``old_log_probs`` is *collected at rollout time by the behavior policy* --
+the learner only re-aligns it to causal targets, it never recomputes it.
 
-Use ``--model-path`` with a local Hugging Face tokenizer to inspect real model
-tokens.  Without it, the deterministic tokenizer keeps the contract runnable in
-the CPU-only development environment.
+With ``--model-path`` the real model performs a tiny rollout: it generates the
+answer and records the per-token log-prob of each token it emits.  Those are the
+genuine ``old_log_probs``.  ``advantages`` / ``returns`` stay placeholders -- a
+single trajectory cannot produce them; they need the algorithm (GRPO/PPO) to run
+a baseline/GAE across a group of samples.
+
+Without ``--model-path`` a deterministic tokenizer and a fixed answer keep the
+contract runnable in the CPU-only development environment (placeholder log-probs).
 """
 
 from __future__ import annotations
@@ -21,8 +25,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from agentic_rl_infra_lab.prompt_trajectory import build_prompt_answer_trajectory
+from agentic_rl_infra_lab.prompt_trajectory import (
+    build_prompt_answer_trajectory,
+    encode_chat_prompt,
+)
 from agentic_rl_infra_lab.packing import pack_sequences, unpack_sequences
+
+QUESTION = "介绍你自己"
+SYSTEM_PROMPT = "You are a helpful assistant."
+ROLLOUT_POLICY_VERSION = 7
 
 
 class DemoTokenizer:
@@ -45,35 +56,94 @@ def _tokenizer(model_path: str | None):
     return AutoTokenizer.from_pretrained(model_path, trust_remote_code=True)
 
 
+def _rollout_generate(model_path, tokenizer, messages, *, max_new_tokens=64):
+    """Do a tiny real rollout: the behavior policy samples the answer and records
+    the per-token log-prob of each token it emits.
+
+    Returns ``(answer_text, answer_token_ids, answer_log_probs)`` where the
+    log-probs are aligned to the sampled tokens -- i.e. collected at generation
+    time, exactly what ``old_log_probs`` means.  Greedy decoding keeps the lab
+    deterministic; the recorded value is the policy's log-prob of the token it
+    chose.
+    """
+
+    import torch
+    from transformers import AutoModelForCausalLM
+
+    model = AutoModelForCausalLM.from_pretrained(model_path, trust_remote_code=True)
+    model.eval()
+    _, prompt_ids = encode_chat_prompt(tokenizer, messages)
+    eos_ids = model.config.eos_token_id
+    eos_ids = set(eos_ids) if isinstance(eos_ids, (list, tuple)) else {eos_ids}
+
+    input_ids = torch.tensor([prompt_ids], dtype=torch.long)
+    answer_ids: list[int] = []
+    answer_log_probs: list[float] = []
+    with torch.no_grad():
+        for _ in range(max_new_tokens):
+            logits = model(input_ids).logits[0, -1].float()
+            log_probs = torch.log_softmax(logits, dim=-1)
+            next_id = int(torch.argmax(log_probs).item())  # greedy = deterministic policy
+            answer_ids.append(next_id)
+            answer_log_probs.append(log_probs[next_id].item())
+            if next_id in eos_ids:
+                break
+            input_ids = torch.cat([input_ids, torch.tensor([[next_id]], dtype=torch.long)], dim=1)
+
+    answer_text = tokenizer.decode(answer_ids, skip_special_tokens=True) or "<empty>"
+    return answer_text, answer_ids, answer_log_probs
+
+
+def _collect_trajectory(model_path):
+    """Produce a trajectory whose old_log_probs are collected at rollout time."""
+
+    tokenizer = _tokenizer(model_path)
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": QUESTION},
+    ]
+    _, prompt_ids = encode_chat_prompt(tokenizer, messages)
+    prompt_len = len(prompt_ids)
+
+    if model_path:
+        answer_text, answer_ids, answer_log_probs = _rollout_generate(model_path, tokenizer, messages)
+        source = "real rollout (model generate + recorded sampling log-probs)"
+    else:
+        # CPU fallback: fixed answer, placeholder sampling log-probs.
+        answer_text = "我是助手。"
+        answer_ids = [int(v) for v in tokenizer.encode(answer_text, add_special_tokens=False)]
+        answer_log_probs = [-0.1] * len(answer_ids)
+        source = "offline placeholder (no --model-path)"
+
+    # Token-aligned collected fields (length T, index 0 is the placeholder).
+    # Prompt tokens were not sampled by the policy, so their old_log_probs are 0;
+    # answer tokens carry the log-probs recorded while generating them.
+    old_log_probs = [0.0] * prompt_len + answer_log_probs
+    advantages = [0.0] * prompt_len + [0.5] * len(answer_ids)
+    returns = [0.0] * prompt_len + [0.5] * len(answer_ids)
+
+    trajectory = build_prompt_answer_trajectory(
+        tokenizer,
+        question=QUESTION,
+        answer=answer_text,
+        rollout_policy_version=ROLLOUT_POLICY_VERSION,
+        old_log_probs=old_log_probs,
+        advantages=advantages,
+        returns=returns,
+        reward=1.0,
+        answer_token_ids=answer_ids,
+        system_prompt=SYSTEM_PROMPT,
+    )
+    return trajectory, old_log_probs, advantages, returns, source
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--model-path", help="optional local Hugging Face tokenizer/model directory")
+    parser.add_argument("--model-path", help="local Hugging Face model dir; enables the real rollout")
     args = parser.parse_args()
 
-    # A rollout would sample this answer and record its per-token log-probs.  We
-    # first build the token layout to know the length, then attach collected
-    # placeholders in the token-aligned layout (index 0 is the placeholder).
-    trajectory = build_prompt_answer_trajectory(
-        _tokenizer(args.model_path),
-        question="介绍你自己",
-        answer="我是助手。",
-        rollout_policy_version=7,
-    )
+    trajectory, old_log_probs, advantages, returns, source = _collect_trajectory(args.model_path)
     token_count = len(trajectory.tokens)
-    collected_old_log_probs = [0.0] + [-0.1] * (token_count - 1)
-    collected_advantages = [0.0] + [0.5] * (token_count - 1)
-    collected_returns = [0.0] + [0.5] * (token_count - 1)
-
-    trajectory = build_prompt_answer_trajectory(
-        _tokenizer(args.model_path),
-        question="介绍你自己",
-        answer="我是助手。",
-        rollout_policy_version=7,
-        old_log_probs=collected_old_log_probs,
-        advantages=collected_advantages,
-        returns=collected_returns,
-        reward=1.0,
-    )
     learner_sample = trajectory.to_learner_sample()
     packed = pack_sequences([trajectory.as_packing_sample()], token_budget=token_count)
     restored = unpack_sequences(packed[0])[0]
@@ -87,23 +157,28 @@ def main() -> None:
             f"{segment.kind}: tokens={segment.end - segment.start} "
             f"mask={segment.loss_mask} text={segment.text[:100]!r}"
         )
+    first_answer_index = trajectory.segments[1].start
     print(
         f"total_tokens={token_count} trainable_tokens={trajectory.trainable_token_count} "
         f"learner_targets={len(learner_sample.targets)} (= total_tokens - 1) "
         f"reward={trajectory.reward} rollout_policy_version={trajectory.rollout_policy_version}"
+    )
+    print(
+        f"old_log_probs_source={source} "
+        f"first_answer_log_prob={old_log_probs[first_answer_index]:.4f}"
     )
 
     # Token layout has length T; the learner shifts every collected field to the
     # T-1 causal-target layout by dropping the token-zero placeholder.
     assert len(trajectory.tokens) == len(trajectory.loss_mask) == token_count
     assert len(learner_sample.targets) == token_count - 1
-    assert learner_sample.old_log_probs == tuple(collected_old_log_probs[1:])
-    assert learner_sample.advantages == tuple(collected_advantages[1:])
-    assert learner_sample.returns == tuple(collected_returns[1:])
+    assert learner_sample.old_log_probs == tuple(old_log_probs[1:])
+    assert learner_sample.advantages == tuple(advantages[1:])
+    assert learner_sample.returns == tuple(returns[1:])
     assert restored["tokens"] == list(trajectory.tokens)
     assert restored["loss_mask"] == list(trajectory.loss_mask)
-    assert restored["old_log_probs"] == collected_old_log_probs
-    assert restored["rollout_policy_version"] == 7
+    assert restored["old_log_probs"] == old_log_probs
+    assert restored["rollout_policy_version"] == ROLLOUT_POLICY_VERSION
     assert restored["reward"] == 1.0
     print("PASSED: formal chat-template encoding, prompt/answer ownership, and collected-field alignment hold.")
 

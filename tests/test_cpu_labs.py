@@ -215,6 +215,36 @@ def test_formal_trajectory_matches_learner_and_packing_contracts() -> None:
     assert restored["reward"] == 1.0
 
 
+def test_answer_token_ids_channel_keeps_collected_log_probs_aligned() -> None:
+    # A rollout passes the exact sampled token ids so the collected sampling
+    # log-probs stay aligned to the answer segment instead of being re-encoded.
+    tokenizer = _RecordingTokenizer()
+    sampled_ids = [4001, 4002, 4003]
+    sampled_log_probs = [-0.5, -1.5, -0.7]
+    probe = build_prompt_answer_trajectory(
+        tokenizer, question="hi", answer="unused", rollout_policy_version=2, answer_token_ids=sampled_ids
+    )
+    prompt_len = probe.segments[0].end
+    old_log_probs = [0.0] * prompt_len + sampled_log_probs
+
+    trajectory = build_prompt_answer_trajectory(
+        tokenizer,
+        question="hi",
+        answer="unused-when-ids-given",
+        rollout_policy_version=2,
+        old_log_probs=old_log_probs,
+        answer_token_ids=sampled_ids,
+        reward=1.0,
+    )
+    answer_segment = trajectory.segments[1]
+    assert list(trajectory.tokens[answer_segment.start : answer_segment.end]) == sampled_ids
+    sample = trajectory.to_learner_sample()
+    # The first answer token's target-aligned log-prob is the value recorded at
+    # sampling time, not a re-encoded placeholder.
+    assert sample.old_log_probs[answer_segment.start - 1] == sampled_log_probs[0]
+
+
+
 
 def test_learner_abi_rejects_invalid_token_zero_and_misaligned_optional_fields() -> None:
     try:

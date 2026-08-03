@@ -131,11 +131,20 @@ def encode_chat_prompt(
 
 
 def _append_segment(
-    tokens: list[int], segments: list[EncodedSegment], tokenizer: ChatTokenizer, kind: str, text: str, loss_mask: int
+    tokens: list[int],
+    segments: list[EncodedSegment],
+    tokenizer: ChatTokenizer,
+    kind: str,
+    text: str,
+    loss_mask: int,
+    token_ids: Sequence[int] | None = None,
 ) -> None:
     if loss_mask not in (0, 1):
         raise ValueError("loss_mask must be 0 or 1")
-    encoded = _tokenize(tokenizer, text)
+    # A rollout that already produced token ids (and their sampling log-probs)
+    # passes them in so the segment stays aligned with those collected values;
+    # otherwise the text is encoded here.
+    encoded = [int(value) for value in token_ids] if token_ids is not None else _tokenize(tokenizer, text)
     if not encoded:
         raise ValueError(f"{kind} segment encoded to zero tokens")
     start = len(tokens)
@@ -165,6 +174,7 @@ def build_prompt_answer_trajectory(
     advantages: Sequence[float] | None = None,
     returns: Sequence[float] | None = None,
     reward: float = 0.0,
+    answer_token_ids: Sequence[int] | None = None,
     system_prompt: str = "You are a helpful assistant.",
 ) -> EncodedTrajectory:
     """Build one structured user-prompt + LLM-answer trajectory.
@@ -173,6 +183,9 @@ def build_prompt_answer_trajectory(
     the generated answer is appended as a separate segment.  The answer trains
     (mask 1) while the prompt does not (mask 0).  Algorithm-side signals are
     passed in as already-collected token-aligned arrays and stored verbatim.
+
+    ``answer_token_ids`` lets a rollout pass the exact tokens it sampled (so the
+    collected ``old_log_probs`` stay aligned); otherwise ``answer`` is encoded.
     """
 
     if not question.strip():
@@ -187,7 +200,7 @@ def build_prompt_answer_trajectory(
     prompt_text, prompt_tokens = encode_chat_prompt(tokenizer, messages)
     tokens = list(prompt_tokens)
     segments = [EncodedSegment("prompt", prompt_text, 0, len(tokens), 0)]
-    _append_segment(tokens, segments, tokenizer, "answer", answer, 1)
+    _append_segment(tokens, segments, tokenizer, "answer", answer, 1, token_ids=answer_token_ids)
 
     loss_mask = [segments[0].loss_mask] * len(prompt_tokens)
     for segment in segments[1:]:
