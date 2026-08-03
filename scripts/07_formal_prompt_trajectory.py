@@ -1,4 +1,4 @@
-"""Run the formal prompt -> answer trajectory contract, optionally with a real model.
+"""Run the formal prompt -> answer trajectory contract, optionally with SGLang.
 
 This lab shows the lesson 07 upstream boundary: a structured chat prompt (user
 input) plus its generated answer (LLM answer) are encoded through the model chat
@@ -6,14 +6,30 @@ template, prompt/answer token ownership stays explicit, and the algorithm-side
 signal ``old_log_probs`` is *collected at rollout time by the behavior policy* --
 the learner only re-aligns it to causal targets, it never recomputes it.
 
-With ``--model-path`` the real model performs a tiny rollout: it generates the
-answer and records the per-token log-prob of each token it emits.  Those are the
-genuine ``old_log_probs``.  ``advantages`` / ``returns`` stay placeholders -- a
-single trajectory cannot produce them; they need the algorithm (GRPO/PPO) to run
-a baseline/GAE across a group of samples.
+With ``--model-path`` the real rollout runs against an SGLang server (native
+``/generate`` with ``return_logprob=True``, mirroring
+``slime-agentic-zero-repro``'s ``toolorchestra/rollout.py``).  SGLang samples the
+answer and returns each generated token's log-prob in
+``meta_info["output_token_logprobs"]``; those are the genuine ``old_log_probs``.
+``advantages`` / ``returns`` stay placeholders -- a single trajectory cannot
+produce them; they need the algorithm (GRPO/PPO) to run a baseline/GAE across a
+group of samples.
 
 Without ``--model-path`` a deterministic tokenizer and a fixed answer keep the
 contract runnable in the CPU-only development environment (placeholder log-probs).
+
+Launch SGLang first (separate container, see docs/ops/sync-5090.md)::
+
+    docker run -d --name sglang-qwen3 --gpus device=0 --network host \\
+      -v /home/ubuntu/models/Qwen/Qwen3-0.6B:/models/Qwen3-0.6B:ro \\
+      lmsysorg/sglang:latest python -m sglang.launch_server \\
+      --model-path /models/Qwen3-0.6B --served-model-name Qwen/Qwen3-0.6B \\
+      --port 30000 --host 0.0.0.0 --trust-remote-code \\
+      --mem-fraction-static 0.62 --context-length 4096 --disable-cuda-graph
+
+The SGLang container uses ``--network host`` (host localhost:30000).  From the
+bridge-networked lab container, reach it via the docker gateway, e.g.
+``--sglang-url http://172.17.0.1:30000/generate``.
 """
 
 from __future__ import annotations
@@ -21,6 +37,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -34,6 +51,7 @@ from agentic_rl_infra_lab.packing import pack_sequences, unpack_sequences
 QUESTION = "介绍你自己"
 SYSTEM_PROMPT = "You are a helpful assistant."
 ROLLOUT_POLICY_VERSION = 7
+DEFAULT_SGLANG_URL = "http://localhost:30000/generate"
 
 
 class DemoTokenizer:
@@ -56,45 +74,37 @@ def _tokenizer(model_path: str | None):
     return AutoTokenizer.from_pretrained(model_path, trust_remote_code=True)
 
 
-def _rollout_generate(model_path, tokenizer, messages, *, max_new_tokens=64):
-    """Do a tiny real rollout: the behavior policy samples the answer and records
-    the per-token log-prob of each token it emits.
+def _sglang_rollout(sglang_url, prompt_text, *, max_new_tokens=256, temperature=1.0):
+    """Collect one rollout from an SGLang server via the native /generate endpoint.
 
-    Returns ``(answer_text, answer_token_ids, answer_log_probs)`` where the
-    log-probs are aligned to the sampled tokens -- i.e. collected at generation
-    time, exactly what ``old_log_probs`` means.  Greedy decoding keeps the lab
-    deterministic; the recorded value is the policy's log-prob of the token it
-    chose.
+    Mirrors slime-agentic-zero-repro's toolorchestra/rollout.py: POST the
+    chat-template-formatted prompt with ``return_logprob=True`` and read the
+    per-token sampling log-probs from ``meta_info["output_token_logprobs"]``
+    (only the generated tokens, each a ``(log_prob, token_id, ...)`` tuple).
     """
 
-    import torch
-    from transformers import AutoModelForCausalLM
+    payload = {
+        "text": prompt_text,
+        "sampling_params": {"max_new_tokens": max_new_tokens, "temperature": temperature},
+        "return_logprob": True,
+    }
+    request = urllib.request.Request(
+        sglang_url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=360) as response:
+        result = json.loads(response.read().decode("utf-8"))
 
-    model = AutoModelForCausalLM.from_pretrained(model_path, trust_remote_code=True)
-    model.eval()
-    _, prompt_ids = encode_chat_prompt(tokenizer, messages)
-    eos_ids = model.config.eos_token_id
-    eos_ids = set(eos_ids) if isinstance(eos_ids, (list, tuple)) else {eos_ids}
-
-    input_ids = torch.tensor([prompt_ids], dtype=torch.long)
-    answer_ids: list[int] = []
-    answer_log_probs: list[float] = []
-    with torch.no_grad():
-        for _ in range(max_new_tokens):
-            logits = model(input_ids).logits[0, -1].float()
-            log_probs = torch.log_softmax(logits, dim=-1)
-            next_id = int(torch.argmax(log_probs).item())  # greedy = deterministic policy
-            answer_ids.append(next_id)
-            answer_log_probs.append(log_probs[next_id].item())
-            if next_id in eos_ids:
-                break
-            input_ids = torch.cat([input_ids, torch.tensor([[next_id]], dtype=torch.long)], dim=1)
-
-    answer_text = tokenizer.decode(answer_ids, skip_special_tokens=True) or "<empty>"
+    pairs = result["meta_info"]["output_token_logprobs"]
+    answer_log_probs = [float(pair[0]) for pair in pairs]
+    answer_ids = [int(pair[1]) for pair in pairs]
+    answer_text = result["text"] or "<empty>"
     return answer_text, answer_ids, answer_log_probs
 
 
-def _collect_trajectory(model_path):
+def _collect_trajectory(model_path, sglang_url):
     """Produce a trajectory whose old_log_probs are collected at rollout time."""
 
     tokenizer = _tokenizer(model_path)
@@ -102,12 +112,12 @@ def _collect_trajectory(model_path):
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": QUESTION},
     ]
-    _, prompt_ids = encode_chat_prompt(tokenizer, messages)
+    prompt_text, prompt_ids = encode_chat_prompt(tokenizer, messages)
     prompt_len = len(prompt_ids)
 
     if model_path:
-        answer_text, answer_ids, answer_log_probs = _rollout_generate(model_path, tokenizer, messages)
-        source = "real rollout (model generate + recorded sampling log-probs)"
+        answer_text, answer_ids, answer_log_probs = _sglang_rollout(sglang_url, prompt_text)
+        source = f"SGLang rollout @ {sglang_url} (return_logprob)"
     else:
         # CPU fallback: fixed answer, placeholder sampling log-probs.
         answer_text = "我是助手。"
@@ -117,7 +127,7 @@ def _collect_trajectory(model_path):
 
     # Token-aligned collected fields (length T, index 0 is the placeholder).
     # Prompt tokens were not sampled by the policy, so their old_log_probs are 0;
-    # answer tokens carry the log-probs recorded while generating them.
+    # answer tokens carry the log-probs SGLang recorded while generating them.
     old_log_probs = [0.0] * prompt_len + answer_log_probs
     advantages = [0.0] * prompt_len + [0.5] * len(answer_ids)
     returns = [0.0] * prompt_len + [0.5] * len(answer_ids)
@@ -139,10 +149,11 @@ def _collect_trajectory(model_path):
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--model-path", help="local Hugging Face model dir; enables the real rollout")
+    parser.add_argument("--model-path", help="local HF tokenizer dir; enables the SGLang rollout")
+    parser.add_argument("--sglang-url", default=DEFAULT_SGLANG_URL, help="SGLang /generate endpoint")
     args = parser.parse_args()
 
-    trajectory, old_log_probs, advantages, returns, source = _collect_trajectory(args.model_path)
+    trajectory, old_log_probs, advantages, returns, source = _collect_trajectory(args.model_path, args.sglang_url)
     token_count = len(trajectory.tokens)
     learner_sample = trajectory.to_learner_sample()
     packed = pack_sequences([trajectory.as_packing_sample()], token_budget=token_count)
