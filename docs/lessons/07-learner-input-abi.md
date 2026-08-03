@@ -49,6 +49,33 @@ targets           = tokens[:, 1:]   # x1 … y(n-1)，砍掉无前驱的 x0
 
 按“被预测出来的 token 是否可训练”来 mask，target 侧训练的正是全部 n 个 answer token。
 
+### 这两个量的真实出处
+
+上面的 `next_token_logits` 不是伪代码，就是**学习器 forward**。见
+[`scripts/02_fsdp_one_step.py`](../../scripts/02_fsdp_one_step.py) 的 `_compute_response_only_loss`：
+
+```python
+logits  = model(input_ids).logits.squeeze(0)[:-1].float()  # 砍无效末位 → l0 … l(T-2)
+targets = input_ids.squeeze(0)[1:]                          # x1 … y(n-1)
+token_nll = -torch.log_softmax(logits, dim=-1).gather(-1, targets[:, None]).squeeze(-1)
+```
+
+`log_softmax(logits).gather(targets)` 就是**当前策略**给每个 target 的 log-prob（`current_log_probs`）。
+
+`old_log_probs` 在**另一侧**：由 rollout 引擎在采样时给出（上文的 SGLang `output_token_logprobs`），
+不是这次 forward 算的。二者在重要性比里相遇——见
+[`src/agentic_rl_infra_lab/packing.py`](../../src/agentic_rl_infra_lab/packing.py) 的 `sample_policy_objective`：
+
+```python
+for current, old, mask in zip(current_log_probs[1:], old_log_probs[1:], loss_mask[1:]):
+    if not mask:
+        continue
+    ratio = math.exp(current - old)   # PPO/GRPO 重要性采样比 π_now / π_rollout
+```
+
+- `current_log_probs` = 这一步 forward 的 `π_now`；`old_log_probs` = 采集时的 `π_rollout`。
+- 两者都 `[1:]` 右移到 target 坐标、只在 `mask=1`（answer）处进 objective——这正是本课要保住的对齐。
+
 ### 所有字段一起右移，删掉第 0 项
 
 learner 的 `target_mask[i]`、`old_log_probs[i]`、`advantages[i]`、`returns[i]` 都描述
