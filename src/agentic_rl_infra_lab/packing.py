@@ -21,6 +21,9 @@ class PackedBatch:
     tokens: list[int]
     loss_masks: list[int]
     old_log_probs: list[float] | None
+    advantages: list[float] | None
+    returns: list[float] | None
+    rollout_policy_version: int | None
     position_ids: list[int]
     cu_seqlens: list[int]
     rewards: list[float]
@@ -37,9 +40,14 @@ def _validate_sample(sample: dict[str, Any]) -> None:
         raise ValueError("tokens and loss_mask must have identical lengths")
     if any(value not in (0, 1) for value in mask):
         raise ValueError("loss_mask must contain only 0 or 1")
-    old_log_probs = sample.get("old_log_probs")
-    if old_log_probs is not None and len(old_log_probs) != len(tokens):
-        raise ValueError("old_log_probs must be None or align with tokens")
+    for name in ("old_log_probs", "advantages", "returns"):
+        values = sample.get(name)
+        if values is not None and len(values) != len(tokens):
+            raise ValueError(f"{name} must be None or align with tokens")
+    if "rollout_policy_version" in sample:
+        version = sample["rollout_policy_version"]
+        if not isinstance(version, int) or version < 0:
+            raise ValueError("rollout_policy_version must be a non-negative integer")
     if "reward" not in sample:
         raise ValueError("each trajectory needs a reward or advantage")
 
@@ -67,6 +75,19 @@ def pack_sequences(samples: list[dict[str, Any]], token_budget: int) -> list[Pac
     has_old_log_probs = [sample.get("old_log_probs") is not None for sample in samples]
     if any(has_old_log_probs) and not all(has_old_log_probs):
         raise ValueError("a packed learner batch cannot mix present and absent old_log_probs")
+    optional_fields = ("advantages", "returns")
+    field_presence = {
+        name: [sample.get(name) is not None for sample in samples] for name in optional_fields
+    }
+    for name, present in field_presence.items():
+        if any(present) and not all(present):
+            raise ValueError(f"a packed learner batch cannot mix present and absent {name}")
+    has_policy_versions = ["rollout_policy_version" in sample for sample in samples]
+    if any(has_policy_versions) and not all(has_policy_versions):
+        raise ValueError("a packed learner batch cannot mix present and absent rollout_policy_version")
+    policy_versions = {sample["rollout_policy_version"] for sample in samples} if all(has_policy_versions) else set()
+    if len(policy_versions) > 1:
+        raise ValueError(f"packed learner batch mixes rollout policy versions: {sorted(policy_versions)}")
 
     # 根据总 token 数估算所需包数；至少保留一个包。
     lengths = [len(sample["tokens"]) for sample in samples]
@@ -90,6 +111,8 @@ def pack_sequences(samples: list[dict[str, Any]], token_budget: int) -> list[Pac
         flat_tokens: list[int] = []
         flat_masks: list[int] = []
         flat_old_log_probs: list[float] = []
+        flat_advantages: list[float] = []
+        flat_returns: list[float] = []
         flat_position_ids: list[int] = []
         cu_seqlens = [0]  # 每条序列在扁平 token 缓冲区中的累计结束位置。
         rewards = []
@@ -102,6 +125,10 @@ def pack_sequences(samples: list[dict[str, Any]], token_budget: int) -> list[Pac
             flat_masks.extend(sample["loss_mask"])
             if has_old_log_probs[0]: # 只有当所有样本都提供了旧策略 log-prob 时才拼接。
                 flat_old_log_probs.extend(sample["old_log_probs"])
+            if field_presence["advantages"][0]:
+                flat_advantages.extend(sample["advantages"])
+            if field_presence["returns"][0]:
+                flat_returns.extend(sample["returns"])
 
             # 每条原始序列的位置编号从 0 重新开始。
             flat_position_ids.extend(range(len(sequence)))
@@ -115,6 +142,9 @@ def pack_sequences(samples: list[dict[str, Any]], token_budget: int) -> list[Pac
                 tokens=flat_tokens,
                 loss_masks=flat_masks,
                 old_log_probs=flat_old_log_probs if has_old_log_probs[0] else None,
+                advantages=flat_advantages if field_presence["advantages"][0] else None,
+                returns=flat_returns if field_presence["returns"][0] else None,
+                rollout_policy_version=next(iter(policy_versions)) if policy_versions else None,
                 position_ids=flat_position_ids,
                 cu_seqlens=cu_seqlens,
                 rewards=rewards,
@@ -132,15 +162,20 @@ def unpack_sequences(packed: PackedBatch) -> list[dict[str, Any]]:
     for slot, source_index in enumerate(packed.source_indices):
         start, end = packed.cu_seqlens[slot : slot + 2]
         old_log_probs = None if packed.old_log_probs is None else packed.old_log_probs[start:end]
-        restored.append(
-            {
-                "tokens": packed.tokens[start:end],
-                "loss_mask": packed.loss_masks[start:end],
-                "old_log_probs": old_log_probs,
-                "reward": packed.rewards[slot],
-                "source_index": source_index,
-            }
-        )
+        advantages = None if packed.advantages is None else packed.advantages[start:end]
+        returns = None if packed.returns is None else packed.returns[start:end]
+        sample = {
+            "tokens": packed.tokens[start:end],
+            "loss_mask": packed.loss_masks[start:end],
+            "old_log_probs": old_log_probs,
+            "advantages": advantages,
+            "returns": returns,
+            "reward": packed.rewards[slot],
+            "source_index": source_index,
+        }
+        if packed.rollout_policy_version is not None:
+            sample["rollout_policy_version"] = packed.rollout_policy_version
+        restored.append(sample)
     return restored
 
 

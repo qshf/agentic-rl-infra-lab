@@ -33,6 +33,51 @@ targets: [x1, x2, x3]
 已有第 1 课的教学样本采用 token 对齐布局：`loss_mask` 和 `old_log_probs` 都保留长度 `T`，第 0
 项只是占位。进入 learner 前必须统一右移并删除第 0 项，不能只移动其中一个字段。
 
+### `T-1` 不会丢掉 `l0`
+
+这里切掉的是 token 对齐数组的第 0 个**占位值**，不是模型在位置 0 产生的有用 logits。标准
+causal-LM loss 可以写成：
+
+```python
+next_token_logits = logits[:, :-1]  # l0 到 l(T-2)
+targets = tokens[:, 1:]             # x1 到 x(T-1)
+```
+
+例如，一条输入由 prompt 和模型生成的回复拼接而成；这里仅训练生成部分：
+
+```text
+输入 tokens: [<bos>, "介绍", "你自己",  "我是助手", <eos>]
+             \_____ prompt ____/      \___ 生成回复 ___/
+```
+
+每个位置的模型输出及其训练目标如下：
+
+| 模型刚读到的 token | 输出 logit | 要预测的下一个 token | `target_mask` |
+|---|---:|---|---:|
+| `<bos>` | `l0` | `"介绍"` | 0 |
+| `"介绍"` | `l1` | `"你自己"` | 0 |
+| `"你自己"` | `l2` | `"我是助手"` | 1 |
+| `"我是助手"` | `l3` | `<eos>` | 1 |
+| `<eos>` | `l4` | 没有后续 token | — |
+
+所以训练对齐后的输出是 `next_token_logits = [l0, l1, l2, l3]`，目标是
+`targets = ["介绍", "你自己", "我是助手", <eos>]`。prompt 仍会作为模型输入、参与产生 `l2`；
+只是这个示例的 `target_mask` 不对 prompt token 计算 loss。最后一个输入 token `<eos>` 仍保留为
+target，由 `l3` 监督；被切掉的是没有后续 target 的 `l4`。
+
+因此 `l0` 仍然用于预测 `x1`。如果 rollout 侧把 log-prob 按 token 位置保存，它的布局是：
+
+```text
+tokens:        [x0,          x1,             x2,             ...]
+old_log_probs: [0.0, log p(x1|x0), log p(x2|x1), ...]
+                ^    ^
+                占位 l0 对 x1 的 log-prob
+```
+
+进入 learner 时执行 `old_log_probs[1:]`，得到的第一个值正是 `l0` 对 `x1` 的 log-prob；被删除的
+只有 `x0` 没有对应前驱预测这一位置的占位值。`target_mask`、`advantages` 和 `returns` 也必须
+执行同样的切片，才能与这些预测逐项对应。
+
 ## LearnerSample 的最小 ABI
 
 | 字段 | 坐标 | infra 的职责 |

@@ -70,6 +70,10 @@ class LearnerSample:
 
         if len(loss_mask) != len(tokens):
             raise ValueError("loss_mask must align with tokens before causal shifting")
+        if len(tokens) < 2:
+            raise ValueError("a causal-LM sequence needs at least two tokens")
+        if loss_mask[0] != 0:
+            raise ValueError("loss_mask[0] must be 0: token zero has no causal target")
         for name, values in (
             ("old_log_probs", old_log_probs),
             ("advantages", advantages),
@@ -77,6 +81,8 @@ class LearnerSample:
         ):
             if values is not None and len(values) != len(tokens):
                 raise ValueError(f"{name} must align with tokens before causal shifting")
+        if old_log_probs is not None and old_log_probs[0] != 0.0:
+            raise ValueError("old_log_probs[0] must be the zero placeholder for token zero")
         return cls(
             tokens=tuple(tokens),
             target_mask=tuple(token_layout_to_target_layout(loss_mask)),

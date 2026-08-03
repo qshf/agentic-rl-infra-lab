@@ -16,6 +16,10 @@ from agentic_rl_infra_lab.checkpointing import (
 from agentic_rl_infra_lab.learner_contract import LearnerSample, require_single_rollout_policy_version
 from agentic_rl_infra_lab.learner_metrics import LearnerTrace, summarize_learner_traces
 from agentic_rl_infra_lab.packing import batch_policy_objective, pack_sequences, unpack_sequences
+from agentic_rl_infra_lab.prompt_trajectory import (
+    build_calculator_trajectory,
+    calculate_expression,
+)
 from agentic_rl_infra_lab.topology import ParallelTopology
 from agentic_rl_infra_lab.weight_publishing import (
     ParameterSpec,
@@ -139,3 +143,127 @@ def test_learner_trace_uses_total_tokens_over_total_seconds() -> None:
     assert traces[0].learner_end_to_end_seconds == 1.3
     assert summary["model_tokens_per_update_second"] == 100.0
     assert abs(summary["trainable_tokens_per_compute_second"] - 50.0) < 1e-12
+
+
+class _RecordingTokenizer:
+    def __init__(self) -> None:
+        self.calls: list[tuple[list[dict[str, str]], dict]] = []
+
+    def apply_chat_template(self, messages, **kwargs):
+        self.calls.append((messages, kwargs))
+        return "<system>" + messages[0]["content"] + "</system><user>" + messages[1]["content"] + "</user><assistant>"
+
+    def encode(self, text, *, add_special_tokens=True):
+        return [1000 + byte for byte in text.encode("utf-8")]
+
+
+def test_formal_prompt_uses_chat_template_and_preserves_segment_ownership() -> None:
+    tokenizer = _RecordingTokenizer()
+    trajectory = build_calculator_trajectory(
+        tokenizer,
+        question="What is 12 * 12?",
+        expression="12 * 12",
+    )
+
+    assert len(tokenizer.calls) == 1
+    messages, kwargs = tokenizer.calls[0]
+    assert [message["role"] for message in messages] == ["system", "user"]
+    assert kwargs["add_generation_prompt"] is True
+    assert kwargs["tokenize"] is False
+    assert trajectory.segments[0].kind == "prompt"
+    assert trajectory.segments[0].loss_mask == 0
+    assert [segment.loss_mask for segment in trajectory.segments[1:]] == [1, 0, 1]
+    assert len(trajectory.tokens) == len(trajectory.loss_mask)
+    assert trajectory.trainable_token_count > 0
+    assert trajectory.reward == 1.0
+
+
+def test_calculator_is_safe_and_deterministic() -> None:
+    assert calculate_expression("(12 * 12) + 3") == "147"
+    assert calculate_expression("7 / 2") == "3.5"
+    for expression in ("__import__('os').system('x')", "a + 1"):
+        try:
+            calculate_expression(expression)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("unsafe or non-arithmetic expression should be rejected")
+
+
+def test_formal_trajectory_matches_learner_and_packing_contracts() -> None:
+    trajectory = build_calculator_trajectory(
+        _RecordingTokenizer(),
+        question="What is 5 + 7?",
+        expression="5 + 7",
+    )
+    old_log_probs = [0.0] + [-0.1] * (len(trajectory.tokens) - 1)
+    advantages = [0.0] + [trajectory.reward] * (len(trajectory.tokens) - 1)
+    returns = [0.0] + [trajectory.reward] * (len(trajectory.tokens) - 1)
+    sample = trajectory.to_learner_sample(
+        rollout_policy_version=3,
+        old_log_probs=old_log_probs,
+        advantages=advantages,
+        returns=returns,
+    )
+    assert sample.trainable_tokens == trajectory.trainable_token_count - trajectory.loss_mask[0]
+    assert sample.old_log_probs == tuple(old_log_probs[1:])
+    assert sample.advantages == tuple(advantages[1:])
+    assert sample.returns == tuple(returns[1:])
+    packed = pack_sequences(
+        [
+            {
+                **trajectory.as_packing_sample(),
+                "old_log_probs": old_log_probs,
+                "advantages": advantages,
+                "returns": returns,
+                "rollout_policy_version": 3,
+            }
+        ],
+        token_budget=len(trajectory.tokens),
+    )
+    restored = unpack_sequences(packed[0])[0]
+    assert restored["tokens"] == list(trajectory.tokens)
+    assert restored["loss_mask"] == list(trajectory.loss_mask)
+    assert restored["old_log_probs"] == old_log_probs
+    assert restored["advantages"] == advantages
+    assert restored["returns"] == returns
+    assert restored["rollout_policy_version"] == 3
+    assert restored["reward"] == trajectory.reward
+
+
+def test_learner_abi_rejects_invalid_token_zero_and_misaligned_optional_fields() -> None:
+    try:
+        LearnerSample.from_token_aligned(
+            tokens=[1, 2, 3],
+            loss_mask=[1, 1, 1],
+            rollout_policy_version=1,
+        )
+    except ValueError as exc:
+        assert "loss_mask[0]" in str(exc)
+    else:
+        raise AssertionError("token zero must be a non-trainable placeholder")
+
+    try:
+        LearnerSample.from_token_aligned(
+            tokens=[1, 2, 3],
+            loss_mask=[0, 1, 1],
+            old_log_probs=[0.0, -0.1],
+            rollout_policy_version=1,
+        )
+    except ValueError as exc:
+        assert "old_log_probs" in str(exc)
+    else:
+        raise AssertionError("optional target fields must align before shifting")
+
+
+def test_packing_rejects_mixed_rollout_policy_versions() -> None:
+    samples = [
+        {"tokens": [1, 2], "loss_mask": [0, 1], "reward": 1.0, "rollout_policy_version": 1},
+        {"tokens": [3, 4], "loss_mask": [0, 1], "reward": 0.0, "rollout_policy_version": 2},
+    ]
+    try:
+        pack_sequences(samples, token_budget=8)
+    except ValueError as exc:
+        assert "policy versions" in str(exc)
+    else:
+        raise AssertionError("mixed rollout policy versions must be rejected")
