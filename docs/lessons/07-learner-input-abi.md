@@ -101,6 +101,62 @@ old_log_probs: [0.0, log p(x1|x0), log p(x2|x1), ...]
 这些内容由 `slime-agentic-zero-repro` 的 GRPO 与 rollout 课程定义。infra 只需要保证数据在进入
 `forward -> backward -> optimizer step` 前仍然对齐。
 
+## 配套代码：上游采集 → learner 输入
+
+上面的坐标约定在 [`src/agentic_rl_infra_lab/prompt_trajectory.py`](../../src/agentic_rl_infra_lab/prompt_trajectory.py)
+里落成一个最小的上游边界：一条 **user 输入 + LLM 回答** 的轨迹。
+
+### 段归属：prompt 不训练，answer 训练
+
+`build_prompt_answer_trajectory` 把结构化 messages（system + user）交给 tokenizer 的 chat template
+编码成 prompt 段，再把模型生成的 answer 追加为第二段：
+
+| 段 | 来源 | `loss_mask` |
+|---|---|---|
+| `prompt` | `apply_chat_template([system, user], add_generation_prompt=True)` | 0 |
+| `answer` | 模型生成的 token | 1 |
+
+于是 `loss_mask` = `[0]*len(prompt) + [1]*len(answer)`，正对上文的 token 对齐布局，第 0 项必为 0。
+
+### old_log_probs 是采集来的，不是算出来的
+
+`EncodedTrajectory` 直接携带算法侧字段：`old_log_probs / advantages / returns /
+rollout_policy_version / reward`。它们在**采集时**就随样本给好——
+`build_prompt_answer_trajectory(..., old_log_probs=..., answer_token_ids=...)`——infra 不生产、也不重算。
+
+真实来源是 rollout 引擎。[`scripts/07_formal_prompt_trajectory.py`](../../scripts/07_formal_prompt_trajectory.py)
+用 SGLang 的原生 `/generate`（`return_logprob=True`，对齐 `slime-agentic-zero-repro` 的
+`toolorchestra/rollout.py`）：
+
+```python
+payload = {"text": prompt_text, "sampling_params": {...}, "return_logprob": True}
+pairs = resp["meta_info"]["output_token_logprobs"]  # [(log_prob, token_id, ...), ...]
+answer_log_probs = [p[0] for p in pairs]            # 采样那一刻的 log P(y_t | 前缀)
+answer_ids       = [p[1] for p in pairs]            # 生成的 token（不含 prompt）
+```
+
+- `old_log_probs` 用 token 对齐布局 `[0.0]*len(prompt) + answer_log_probs`：prompt token 不是策略采样的，
+  占 0（且被 mask）；answer token 带上 SGLang 记录的采样 logprob。
+- `answer_token_ids=answer_ids` 让轨迹的 answer 段直接用 SGLang 生成的 id，保证 logprob 与 token 一一对应，
+  不会因“把文本重新编码一遍”而错位。
+- ⚠️ 用当前/任意权重对着轨迹**重算** `old_log_probs` 是错的：它必须是**采集该轨迹的那个策略版本**
+  （`rollout_policy_version`）的采样值，否则 PPO/GRPO 的重要性采样比 `exp(new − old)` 会退化为 1。
+
+`advantages / returns` 仍是占位：单条轨迹给不出，需 GRPO/PPO 在一组样本上算 baseline/GAE（见「这不属于 infra」）。
+
+### 一次右移进入 learner
+
+`trajectory.to_learner_sample()` 调
+[`LearnerSample.from_token_aligned`](../../src/agentic_rl_infra_lab/learner_contract.py)，把每个 token
+对齐字段统一 `[1:]` 右移到 `T-1` 的 causal-target 坐标：
+
+| 文档概念 | 代码符号 |
+|---|---|
+| token 对齐布局（长度 `T`） | `EncodedTrajectory.tokens / loss_mask / old_log_probs` |
+| 统一右移、删占位 | `token_layout_to_target_layout(v)` = `v[1:]` |
+| causal target（长度 `T-1`） | `LearnerSample.target_mask / old_log_probs / advantages / returns` |
+| 行为策略版本 | `EncodedTrajectory.rollout_policy_version` → `LearnerSample.rollout_policy_version` |
+
 ## 实验：验证 target 对齐和版本
 
 ```bash
@@ -114,6 +170,24 @@ python3 scripts/07_learner_batch_contract.py
 2. `target_mask=1` 的位置与 old log-prob 逐项对应；
 3. 训练 token 数和 masked mean 只计入这些位置；
 4. batch 的行为策略版本可被验证。
+
+### 上游采集侧：prompt → answer 轨迹
+
+[`scripts/07_formal_prompt_trajectory.py`](../../scripts/07_formal_prompt_trajectory.py) 构造一条
+user 输入 + LLM 回答的轨迹，验证段归属、采集字段对齐与 packing 往返：
+
+```bash
+# CPU：无模型，占位 log-prob（DemoTokenizer）——可在本机直接跑
+python3 scripts/07_formal_prompt_trajectory.py
+
+# 真实 rollout：SGLang 采集 old_log_probs（在 5090 容器内，需先起 SGLang，见 docs/ops/sync-5090.md）
+python scripts/07_formal_prompt_trajectory.py \
+  --model-path /models/Qwen3-0.6B --sglang-url http://172.17.0.1:30000/generate
+```
+
+它打印两段 `prompt(mask 0) / answer(mask 1)`、`total_tokens=T` 与 `learner_targets=T-1`，并断言
+`old_log_probs` 等采集字段在 `[1:]` 右移后仍与 causal target 逐项对应；`old_log_probs_source` 区分
+占位与 SGLang 真实采集。
 
 ## 失败说明什么
 
