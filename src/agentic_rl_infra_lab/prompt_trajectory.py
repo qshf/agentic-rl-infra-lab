@@ -1,17 +1,20 @@
-"""Formal prompt encoding and calculator trajectory contracts.
+"""Formal prompt encoding and a user/answer trajectory contract.
 
 The infrastructure experiments previously started from hand-written token ids.
-This module adds the smallest realistic upstream boundary: structured chat
-messages are rendered by the model tokenizer, while assistant/tool segments are
-kept explicit so their learner masks remain auditable.
+This module adds the smallest realistic upstream boundary: a structured chat
+prompt (user input) plus its generated answer (LLM answer) are rendered by the
+model tokenizer, while the prompt/answer segments stay explicit so their learner
+masks remain auditable.
+
+Algorithm-side signals (``old_log_probs`` / ``advantages`` / ``returns`` /
+``reward``) are *collected with the sample at rollout time* and carried through
+verbatim.  The learner infrastructure only re-aligns them to causal targets; it
+never recomputes them.
 """
 
 from __future__ import annotations
 
-import ast
-import json
-import operator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol, Sequence
 
 
@@ -34,15 +37,25 @@ class EncodedSegment:
 
 @dataclass(frozen=True)
 class EncodedTrajectory:
-    """A token-aligned calculator trajectory ready for packing or learner input."""
+    """A token-aligned user/answer trajectory ready for packing or learner input.
+
+    ``old_log_probs`` / ``advantages`` / ``returns`` use the token-aligned
+    teaching layout: length ``len(tokens)`` with index 0 as a placeholder.  They
+    are supplied by the rollout/algorithm side at collection time, not derived
+    here.
+    """
 
     messages: tuple[dict[str, str], ...]
     prompt_text: str
     tokens: tuple[int, ...]
     loss_mask: tuple[int, ...]
     segments: tuple[EncodedSegment, ...]
-    reward: float
-    metadata: dict[str, Any]
+    rollout_policy_version: int
+    reward: float = 0.0
+    old_log_probs: tuple[float, ...] | None = None
+    advantages: tuple[float, ...] | None = None
+    returns: tuple[float, ...] | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     @property
     def trainable_token_count(self) -> int:
@@ -51,32 +64,38 @@ class EncodedTrajectory:
     def as_packing_sample(self) -> dict[str, Any]:
         """Return the dict shape consumed by ``packing.pack_sequences``."""
 
-        return {
+        sample: dict[str, Any] = {
             "tokens": list(self.tokens),
             "loss_mask": list(self.loss_mask),
             "reward": self.reward,
+            "rollout_policy_version": self.rollout_policy_version,
             "metadata": self.metadata,
         }
+        for name, values in (
+            ("old_log_probs", self.old_log_probs),
+            ("advantages", self.advantages),
+            ("returns", self.returns),
+        ):
+            if values is not None:
+                sample[name] = list(values)
+        return sample
 
-    def to_learner_sample(
-        self,
-        *,
-        rollout_policy_version: int,
-        old_log_probs: Sequence[float] | None = None,
-        advantages: Sequence[float] | None = None,
-        returns: Sequence[float] | None = None,
-    ):
-        """Adapt this algorithm-side trajectory into the lesson 07 learner ABI."""
+    def to_learner_sample(self):
+        """Adapt this collected trajectory into the lesson 07 learner ABI.
+
+        Reads the algorithm-side fields already carried on the trajectory and
+        shifts every token-aligned array into causal-target coordinates.
+        """
 
         from .learner_contract import LearnerSample
 
         return LearnerSample.from_token_aligned(
             tokens=self.tokens,
             loss_mask=self.loss_mask,
-            rollout_policy_version=rollout_policy_version,
-            old_log_probs=old_log_probs,
-            advantages=advantages,
-            returns=returns,
+            rollout_policy_version=self.rollout_policy_version,
+            old_log_probs=self.old_log_probs,
+            advantages=self.advantages,
+            returns=self.returns,
         )
 
 
@@ -124,62 +143,43 @@ def _append_segment(
     segments.append(EncodedSegment(kind, text, start, len(tokens), loss_mask))
 
 
-def _evaluate(node: ast.AST) -> int | float:
-    binary_ops = {
-        ast.Add: operator.add,
-        ast.Sub: operator.sub,
-        ast.Mult: operator.mul,
-        ast.Div: operator.truediv,
-        ast.Pow: operator.pow,
-    }
-    unary_ops = {ast.UAdd: operator.pos, ast.USub: operator.neg}
-    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
-        return node.value
-    if isinstance(node, ast.BinOp) and type(node.op) in binary_ops:
-        left = _evaluate(node.left)
-        right = _evaluate(node.right)
-        if isinstance(node.op, ast.Pow) and abs(right) > 12:
-            raise ValueError("exponent is too large")
-        return binary_ops[type(node.op)](left, right)
-    if isinstance(node, ast.UnaryOp) and type(node.op) in unary_ops:
-        return unary_ops[type(node.op)](_evaluate(node.operand))
-    raise ValueError("expression contains an unsupported calculator operation")
+def _validate_collected(name: str, values: Sequence[float] | None, token_count: int) -> tuple[float, ...] | None:
+    """Check a collected token-aligned field before storing it on the trajectory."""
+
+    if values is None:
+        return None
+    if len(values) != token_count:
+        raise ValueError(f"{name} must be token-aligned: {len(values)} != {token_count}")
+    if values[0] != 0.0:
+        raise ValueError(f"{name}[0] must be the zero placeholder for token zero")
+    return tuple(float(value) for value in values)
 
 
-def calculate_expression(expression: str) -> str:
-    """Evaluate a small arithmetic expression without executing arbitrary code."""
-
-    if not expression.strip() or len(expression) > 256:
-        raise ValueError("calculator expression must be non-empty and at most 256 characters")
-    try:
-        value = _evaluate(ast.parse(expression, mode="eval").body)
-    except (SyntaxError, TypeError, ValueError, ZeroDivisionError, OverflowError) as exc:
-        raise ValueError(f"invalid calculator expression: {expression!r}") from exc
-    if isinstance(value, float) and value.is_integer():
-        return str(int(value))
-    return format(value, ".12g") if isinstance(value, float) else str(value)
-
-
-def build_calculator_trajectory(
+def build_prompt_answer_trajectory(
     tokenizer: ChatTokenizer,
     *,
     question: str,
-    expression: str,
-    final_answer: str | None = None,
-    system_prompt: str = "You are a math assistant. Use the calculator tool before giving an answer.",
+    answer: str,
+    rollout_policy_version: int,
+    old_log_probs: Sequence[float] | None = None,
+    advantages: Sequence[float] | None = None,
+    returns: Sequence[float] | None = None,
+    reward: float = 0.0,
+    system_prompt: str = "You are a helpful assistant.",
 ) -> EncodedTrajectory:
-    """Build one structured calculator rollout with explicit token ownership.
+    """Build one structured user-prompt + LLM-answer trajectory.
 
-    The initial context is encoded through ``apply_chat_template``.  Generated
-    assistant text and the tool observation are then appended as separate
-    segments; assistant segments train (mask 1), while prompt/tool segments do
-    not (mask 0).
+    The prompt (system + user turn) is encoded through ``apply_chat_template``;
+    the generated answer is appended as a separate segment.  The answer trains
+    (mask 1) while the prompt does not (mask 0).  Algorithm-side signals are
+    passed in as already-collected token-aligned arrays and stored verbatim.
     """
 
     if not question.strip():
         raise ValueError("question must be non-empty")
-    tool_result = calculate_expression(expression)
-    answer = tool_result if final_answer is None else final_answer.strip()
+    if not answer.strip():
+        raise ValueError("answer must be non-empty")
+
     messages = [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": question},
@@ -187,35 +187,23 @@ def build_calculator_trajectory(
     prompt_text, prompt_tokens = encode_chat_prompt(tokenizer, messages)
     tokens = list(prompt_tokens)
     segments = [EncodedSegment("prompt", prompt_text, 0, len(tokens), 0)]
-    tool_call = "<tool_call>" + json.dumps(
-        {"name": "calculator", "arguments": {"expression": expression}},
-        ensure_ascii=False,
-        separators=(",", ":"),
-    ) + "</tool_call>"
-    tool_observation = json.dumps(
-        {"tool": "calculator", "status": "ok", "output": tool_result},
-        ensure_ascii=False,
-        separators=(",", ":"),
-    )
-    final_text = f"The answer is {answer}."
-    _append_segment(tokens, segments, tokenizer, "assistant_tool_call", tool_call, 1)
-    _append_segment(tokens, segments, tokenizer, "tool_return", tool_observation, 0)
-    _append_segment(tokens, segments, tokenizer, "assistant_final", final_text, 1)
+    _append_segment(tokens, segments, tokenizer, "answer", answer, 1)
+
     loss_mask = [segments[0].loss_mask] * len(prompt_tokens)
     for segment in segments[1:]:
         loss_mask.extend([segment.loss_mask] * (segment.end - segment.start))
-    reward = 1.0 if answer == tool_result else 0.0
+
+    token_count = len(tokens)
     return EncodedTrajectory(
         messages=tuple(messages),
         prompt_text=prompt_text,
         tokens=tuple(tokens),
         loss_mask=tuple(loss_mask),
         segments=tuple(segments),
+        rollout_policy_version=rollout_policy_version,
         reward=reward,
-        metadata={
-            "expression": expression,
-            "tool_result": tool_result,
-            "final_answer": answer,
-            "tool_event": {"name": "calculator", "status": "ok", "output": tool_result},
-        },
+        old_log_probs=_validate_collected("old_log_probs", old_log_probs, token_count),
+        advantages=_validate_collected("advantages", advantages, token_count),
+        returns=_validate_collected("returns", returns, token_count),
+        metadata={"question": question, "answer": answer},
     )

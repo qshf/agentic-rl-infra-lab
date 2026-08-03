@@ -16,10 +16,7 @@ from agentic_rl_infra_lab.checkpointing import (
 from agentic_rl_infra_lab.learner_contract import LearnerSample, require_single_rollout_policy_version
 from agentic_rl_infra_lab.learner_metrics import LearnerTrace, summarize_learner_traces
 from agentic_rl_infra_lab.packing import batch_policy_objective, pack_sequences, unpack_sequences
-from agentic_rl_infra_lab.prompt_trajectory import (
-    build_calculator_trajectory,
-    calculate_expression,
-)
+from agentic_rl_infra_lab.prompt_trajectory import build_prompt_answer_trajectory
 from agentic_rl_infra_lab.topology import ParallelTopology
 from agentic_rl_infra_lab.weight_publishing import (
     ParameterSpec,
@@ -159,10 +156,11 @@ class _RecordingTokenizer:
 
 def test_formal_prompt_uses_chat_template_and_preserves_segment_ownership() -> None:
     tokenizer = _RecordingTokenizer()
-    trajectory = build_calculator_trajectory(
+    trajectory = build_prompt_answer_trajectory(
         tokenizer,
-        question="What is 12 * 12?",
-        expression="12 * 12",
+        question="介绍你自己",
+        answer="我是助手。",
+        rollout_policy_version=3,
     )
 
     assert len(tokenizer.calls) == 1
@@ -170,57 +168,43 @@ def test_formal_prompt_uses_chat_template_and_preserves_segment_ownership() -> N
     assert [message["role"] for message in messages] == ["system", "user"]
     assert kwargs["add_generation_prompt"] is True
     assert kwargs["tokenize"] is False
-    assert trajectory.segments[0].kind == "prompt"
-    assert trajectory.segments[0].loss_mask == 0
-    assert [segment.loss_mask for segment in trajectory.segments[1:]] == [1, 0, 1]
+    assert [segment.kind for segment in trajectory.segments] == ["prompt", "answer"]
+    assert [segment.loss_mask for segment in trajectory.segments] == [0, 1]
     assert len(trajectory.tokens) == len(trajectory.loss_mask)
+    assert trajectory.loss_mask[0] == 0
     assert trajectory.trainable_token_count > 0
-    assert trajectory.reward == 1.0
-
-
-def test_calculator_is_safe_and_deterministic() -> None:
-    assert calculate_expression("(12 * 12) + 3") == "147"
-    assert calculate_expression("7 / 2") == "3.5"
-    for expression in ("__import__('os').system('x')", "a + 1"):
-        try:
-            calculate_expression(expression)
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("unsafe or non-arithmetic expression should be rejected")
 
 
 def test_formal_trajectory_matches_learner_and_packing_contracts() -> None:
-    trajectory = build_calculator_trajectory(
-        _RecordingTokenizer(),
-        question="What is 5 + 7?",
-        expression="5 + 7",
+    # Algorithm-side signals arrive already collected in the token-aligned
+    # layout (index 0 is the placeholder); the builder stores them verbatim.
+    tokenizer = _RecordingTokenizer()
+    probe = build_prompt_answer_trajectory(
+        tokenizer, question="介绍你自己", answer="我是助手。", rollout_policy_version=3
     )
-    old_log_probs = [0.0] + [-0.1] * (len(trajectory.tokens) - 1)
-    advantages = [0.0] + [trajectory.reward] * (len(trajectory.tokens) - 1)
-    returns = [0.0] + [trajectory.reward] * (len(trajectory.tokens) - 1)
-    sample = trajectory.to_learner_sample(
+    token_count = len(probe.tokens)
+    old_log_probs = [0.0] + [-0.1] * (token_count - 1)
+    advantages = [0.0] + [0.5] * (token_count - 1)
+    returns = [0.0] + [0.5] * (token_count - 1)
+
+    trajectory = build_prompt_answer_trajectory(
+        tokenizer,
+        question="介绍你自己",
+        answer="我是助手。",
         rollout_policy_version=3,
         old_log_probs=old_log_probs,
         advantages=advantages,
         returns=returns,
+        reward=1.0,
     )
+    sample = trajectory.to_learner_sample()
     assert sample.trainable_tokens == trajectory.trainable_token_count - trajectory.loss_mask[0]
+    assert len(sample.targets) == token_count - 1
     assert sample.old_log_probs == tuple(old_log_probs[1:])
     assert sample.advantages == tuple(advantages[1:])
     assert sample.returns == tuple(returns[1:])
-    packed = pack_sequences(
-        [
-            {
-                **trajectory.as_packing_sample(),
-                "old_log_probs": old_log_probs,
-                "advantages": advantages,
-                "returns": returns,
-                "rollout_policy_version": 3,
-            }
-        ],
-        token_budget=len(trajectory.tokens),
-    )
+
+    packed = pack_sequences([trajectory.as_packing_sample()], token_budget=token_count)
     restored = unpack_sequences(packed[0])[0]
     assert restored["tokens"] == list(trajectory.tokens)
     assert restored["loss_mask"] == list(trajectory.loss_mask)
@@ -228,7 +212,8 @@ def test_formal_trajectory_matches_learner_and_packing_contracts() -> None:
     assert restored["advantages"] == advantages
     assert restored["returns"] == returns
     assert restored["rollout_policy_version"] == 3
-    assert restored["reward"] == trajectory.reward
+    assert restored["reward"] == 1.0
+
 
 
 def test_learner_abi_rejects_invalid_token_zero_and_misaligned_optional_fields() -> None:

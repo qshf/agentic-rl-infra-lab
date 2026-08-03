@@ -26,7 +26,7 @@ scripts/02_fsdp_one_step.py               # 第 2 课：torchrun/FSDP2/真实 Qw
 scripts/03_rank_topology.py               # 第 3 课：torchrun/NCCL 集体通信实验
 scripts/04_megatron_te_thd_spike.py       # 第 4 课：THD + cu_seqlens attention correctness spike
 scripts/05_throughput_baseline.py         # 单卡真实训练吞吐基线
-scripts/07_formal_prompt_trajectory.py    # V15: chat template -> calculator trajectory（第 7 课上游输入侧）
+scripts/07_formal_prompt_trajectory.py    # V15: chat template -> user 输入/LLM 回答轨迹（第 7 课上游输入侧）
 scripts/07_learner_batch_contract.py      # V10: causal learner 输入 ABI 契约
 scripts/08_batch_plan_contract.py         # V11: DP batch 与梯度累积契约
 scripts/09_weight_publish_contract.py     # V12: 分桶与原子权重发布契约
@@ -100,6 +100,7 @@ Qwen/FSDP 或吞吐实验需要足够的空闲显存；当前有服务占用的 
 - FSDP 脚本用真实 Qwen、NCCL、FSDP2、AdamW 和 response-only loss，但不包含 rollout 或 GRPO reward 计算；这两部分已在 `slime-agentic-zero-repro` 的 V6 完成。
 - topology 脚本构造的是概念性 rank layout，不声称等同于 Megatron 的内部 rank 编号；它用于理解和验证 collectives。
 - 真实 Megatron 训练只在 FSDP 数据/损失不变量成立后接入。不要把拼平 token 当成已经完成 packing。
-- `prompt_trajectory.py` 是上游样本边界：结构化 messages 由 tokenizer 的 chat template 编码，工具计算和
-  `loss_mask` 分段可检查；`to_learner_sample()` 再按第 7 课统一右移可选训练字段，并交给 packing/learner
-  契约。它不替代真实 rollout 引擎。
+- `prompt_trajectory.py` 是上游样本边界：结构化 messages（user 输入 + LLM 回答）由 tokenizer 的 chat
+  template 编码，prompt/answer 的 `loss_mask` 分段可检查；`old_log_probs/advantages/returns` 作为采集时
+  随样本携带的字段，`to_learner_sample()` 按第 7 课统一右移到 causal target，并交给 packing/learner 契约。
+  它不替代真实 rollout 引擎。
