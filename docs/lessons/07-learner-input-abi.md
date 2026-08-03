@@ -14,69 +14,51 @@
 infra：target 对齐 -> 验证 -> packing / DP 划分 -> forward / backward / update
 ```
 
-## 先统一坐标：token 不是 target
+## 先统一坐标：prompt 是 x，answer 是 y
 
-长度为 `T` 的 token 序列会产生 `T - 1` 个 causal prediction：
+一条轨迹 = prompt（user 输入）后接 answer（LLM 回答）。记 prompt 为 `x0 … x(m-1)`（m 个），
+answer 为 `y0 … y(n-1)`（n 个），拼成长度 `T = m + n` 的 token 序列。`loss_mask` 只训练 answer：
 
 ```text
-tokens:  [x0, x1, x2, x3]
-logits:  [l0, l1, l2, l3]
-targets: [x1, x2, x3]
-          ^   ^   ^
-          l0  l1  l2 分别预测这些 target
+tokens:     x0  x1  …  x(m-1)   y0  y1  …  y(n-1)      长度 T
+loss_mask:   0   0  …    0        1   1  …    1         prompt=0, answer=1
 ```
 
-因此 learner 的 `target_mask[i]`、`old_log_probs[i]`、`advantages[i]` 和 `returns[i]` 都描述
-`targets[i] = tokens[i + 1]`。它们必须有相同长度 `T - 1`。`x0` 没有前驱 logit，不能有对应的
-训练 target。
+causal-LM 里位置 `i` 的 logit `l_i` 预测**下一个** token，所以长度 T 的序列只有 `T-1` 个训练 target：
 
-已有第 1 课的教学样本采用 token 对齐布局：`loss_mask` 和 `old_log_probs` 都保留长度 `T`，第 0
-项只是占位。进入 learner 前必须统一右移并删除第 0 项，不能只移动其中一个字段。
+```text
+tokens:   x0   x1  …  x(m-1)   y0   …  y(n-1)
+logits:   l0   l1  …  l(m-1)   …
+targets:       x1  …  x(m-1)   y0   …  y(n-1)          targets = tokens[1:]，长度 T-1
+```
 
-### `T-1` 不会丢掉 `l0`
+关键边界：最后一个 prompt token `x(m-1)` 的 logit `l(m-1)` 预测第一个 answer token `y0`——**这一步要训练**。
+按“被预测出来的 token 是否可训练”来 mask，target 侧训练的正是全部 n 个 answer token。
 
-这里切掉的是 token 对齐数组的第 0 个**占位值**，不是模型在位置 0 产生的有用 logits。标准
-causal-LM loss 可以写成：
+### 所有字段一起右移，删掉第 0 项
+
+learner 的 `target_mask[i]`、`old_log_probs[i]`、`advantages[i]`、`returns[i]` 都描述
+`targets[i] = tokens[i+1]`，长度必须都是 `T-1`。token 对齐布局（长度 T、第 0 项占位）进入 learner
+前统一做一次 `[1:]`：
+
+```text
+                 token 对齐 (长度 T)              ──[1:]──►   target 对齐 (长度 T-1)
+tokens:        x0  x1 … x(m-1) y0 … y(n-1)
+loss_mask:      0   0 …   0     1  …  1                       0 … 0  1 … 1
+old_log_probs: 0.0  0 …   0  lp(y0) … lp(y(n-1))             0 … lp(y0) … lp(y(n-1))
+```
+
+- prompt token 不是策略采样的，`old_log_probs` 在这些位置占 0（反正会被 mask）；answer token 带上
+  采样时记录的 `lp(y_j) = log P(y_j | 前缀)`。
+- 第 0 项 `x0` 没有前驱 logit，切掉的只是它的占位值，**不是**有用的 logits——`l0` 仍用来预测 `x1`，
+  它保留在 `logits[:-1]` 里。四个字段必须一起切，不能只移一个。
+
+标准 causal-LM loss 因此写成：
 
 ```python
-next_token_logits = logits[:, :-1]  # l0 到 l(T-2)
-targets = tokens[:, 1:]             # x1 到 x(T-1)
+next_token_logits = logits[:, :-1]  # l0 … l(T-2)
+targets = tokens[:, 1:]             # x1 … y(n-1)
 ```
-
-例如，一条输入由 prompt 和模型生成的回复拼接而成；这里仅训练生成部分：
-
-```text
-输入 tokens: [<bos>, "介绍", "你自己",  "我是助手", <eos>]
-             \_____ prompt ____/      \___ 生成回复 ___/
-```
-
-每个位置的模型输出及其训练目标如下：
-
-| 模型刚读到的 token | 输出 logit | 要预测的下一个 token | `target_mask` |
-|---|---:|---|---:|
-| `<bos>` | `l0` | `"介绍"` | 0 |
-| `"介绍"` | `l1` | `"你自己"` | 0 |
-| `"你自己"` | `l2` | `"我是助手"` | 1 |
-| `"我是助手"` | `l3` | `<eos>` | 1 |
-| `<eos>` | `l4` | 没有后续 token | — |
-
-所以训练对齐后的输出是 `next_token_logits = [l0, l1, l2, l3]`，目标是
-`targets = ["介绍", "你自己", "我是助手", <eos>]`。prompt 仍会作为模型输入、参与产生 `l2`；
-只是这个示例的 `target_mask` 不对 prompt token 计算 loss。最后一个输入 token `<eos>` 仍保留为
-target，由 `l3` 监督；被切掉的是没有后续 target 的 `l4`。
-
-因此 `l0` 仍然用于预测 `x1`。如果 rollout 侧把 log-prob 按 token 位置保存，它的布局是：
-
-```text
-tokens:        [x0,          x1,             x2,             ...]
-old_log_probs: [0.0, log p(x1|x0), log p(x2|x1), ...]
-                ^    ^
-                占位 l0 对 x1 的 log-prob
-```
-
-进入 learner 时执行 `old_log_probs[1:]`，得到的第一个值正是 `l0` 对 `x1` 的 log-prob；被删除的
-只有 `x0` 没有对应前驱预测这一位置的占位值。`target_mask`、`advantages` 和 `returns` 也必须
-执行同样的切片，才能与这些预测逐项对应。
 
 ## LearnerSample 的最小 ABI
 
@@ -103,59 +85,31 @@ old_log_probs: [0.0, log p(x1|x0), log p(x2|x1), ...]
 
 ## 配套代码：上游采集 → learner 输入
 
-上面的坐标约定在 [`src/agentic_rl_infra_lab/prompt_trajectory.py`](../../src/agentic_rl_infra_lab/prompt_trajectory.py)
-里落成一个最小的上游边界：一条 **user 输入 + LLM 回答** 的轨迹。
+上面的 x/y 布局在 [`src/agentic_rl_infra_lab/prompt_trajectory.py`](../../src/agentic_rl_infra_lab/prompt_trajectory.py)
+里落成一条 **user 输入（x）+ LLM 回答（y）** 的轨迹。
 
-### 段归属：prompt 不训练，answer 训练
+`build_prompt_answer_trajectory` 把 messages（system + user）经 chat template 编码成 prompt 段
+（x，mask 0），再把生成的 answer 追加为第二段（y，mask 1）；`EncodedTrajectory` 同时携带采集侧字段
+`old_log_probs / advantages / returns / rollout_policy_version / reward`——infra 不生产、也不重算。
+`trajectory.to_learner_sample()` 调
+[`LearnerSample.from_token_aligned`](../../src/agentic_rl_infra_lab/learner_contract.py) 做上面那次 `[1:]` 右移。
 
-`build_prompt_answer_trajectory` 把结构化 messages（system + user）交给 tokenizer 的 chat template
-编码成 prompt 段，再把模型生成的 answer 追加为第二段：
-
-| 段 | 来源 | `loss_mask` |
-|---|---|---|
-| `prompt` | `apply_chat_template([system, user], add_generation_prompt=True)` | 0 |
-| `answer` | 模型生成的 token | 1 |
-
-于是 `loss_mask` = `[0]*len(prompt) + [1]*len(answer)`，正对上文的 token 对齐布局，第 0 项必为 0。
-
-### old_log_probs 是采集来的，不是算出来的
-
-`EncodedTrajectory` 直接携带算法侧字段：`old_log_probs / advantages / returns /
-rollout_policy_version / reward`。它们在**采集时**就随样本给好——
-`build_prompt_answer_trajectory(..., old_log_probs=..., answer_token_ids=...)`——infra 不生产、也不重算。
-
-真实来源是 rollout 引擎。[`scripts/07_formal_prompt_trajectory.py`](../../scripts/07_formal_prompt_trajectory.py)
-用 SGLang 的原生 `/generate`（`return_logprob=True`，对齐 `slime-agentic-zero-repro` 的
-`toolorchestra/rollout.py`）：
+**`old_log_probs` 从 rollout 引擎采集**，不是事后算。
+[`scripts/07_formal_prompt_trajectory.py`](../../scripts/07_formal_prompt_trajectory.py) 用 SGLang 原生
+`/generate`（`return_logprob=True`，对齐 `slime-agentic-zero-repro` 的 `toolorchestra/rollout.py`）：
 
 ```python
 payload = {"text": prompt_text, "sampling_params": {...}, "return_logprob": True}
-pairs = resp["meta_info"]["output_token_logprobs"]  # [(log_prob, token_id, ...), ...]
-answer_log_probs = [p[0] for p in pairs]            # 采样那一刻的 log P(y_t | 前缀)
-answer_ids       = [p[1] for p in pairs]            # 生成的 token（不含 prompt）
+pairs = resp["meta_info"]["output_token_logprobs"]  # [(lp(y_j), y_j 的 id, ...), ...]
+answer_log_probs = [p[0] for p in pairs]            # lp(y_j) = 采样那一刻的 log P(y_j | 前缀)
+answer_ids       = [p[1] for p in pairs]            # 生成的 y token（不含 prompt）
 ```
 
-- `old_log_probs` 用 token 对齐布局 `[0.0]*len(prompt) + answer_log_probs`：prompt token 不是策略采样的，
-  占 0（且被 mask）；answer token 带上 SGLang 记录的采样 logprob。
-- `answer_token_ids=answer_ids` 让轨迹的 answer 段直接用 SGLang 生成的 id，保证 logprob 与 token 一一对应，
+- `answer_token_ids=answer_ids` 让 answer 段直接用 SGLang 生成的 id，`old_log_probs` 与 y token 一一对应，
   不会因“把文本重新编码一遍”而错位。
-- ⚠️ 用当前/任意权重对着轨迹**重算** `old_log_probs` 是错的：它必须是**采集该轨迹的那个策略版本**
+- `advantages / returns` 仍是占位：单条轨迹给不出，需 GRPO/PPO 在一组样本上算 baseline/GAE（见「这不属于 infra」）。
+- ⚠️ 用当前/任意权重**重算** `old_log_probs` 是错的：它必须是采集该轨迹的那个策略版本
   （`rollout_policy_version`）的采样值，否则 PPO/GRPO 的重要性采样比 `exp(new − old)` 会退化为 1。
-
-`advantages / returns` 仍是占位：单条轨迹给不出，需 GRPO/PPO 在一组样本上算 baseline/GAE（见「这不属于 infra」）。
-
-### 一次右移进入 learner
-
-`trajectory.to_learner_sample()` 调
-[`LearnerSample.from_token_aligned`](../../src/agentic_rl_infra_lab/learner_contract.py)，把每个 token
-对齐字段统一 `[1:]` 右移到 `T-1` 的 causal-target 坐标：
-
-| 文档概念 | 代码符号 |
-|---|---|
-| token 对齐布局（长度 `T`） | `EncodedTrajectory.tokens / loss_mask / old_log_probs` |
-| 统一右移、删占位 | `token_layout_to_target_layout(v)` = `v[1:]` |
-| causal target（长度 `T-1`） | `LearnerSample.target_mask / old_log_probs / advantages / returns` |
-| 行为策略版本 | `EncodedTrajectory.rollout_policy_version` → `LearnerSample.rollout_policy_version` |
 
 ## 实验：验证 target 对齐和版本
 
