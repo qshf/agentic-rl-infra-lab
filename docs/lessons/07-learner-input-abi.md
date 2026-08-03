@@ -56,11 +56,16 @@ targets           = tokens[:, 1:]   # x1 … y(n-1)，砍掉无前驱的 x0
 
 ```python
 logits  = model(input_ids).logits.squeeze(0)[:-1].float()  # 砍无效末位 → l0 … l(T-2)
-targets = input_ids.squeeze(0)[1:]                          # x1 … y(n-1)
+targets = input_ids.squeeze(0)[1:]                          # x1 … x(m-1) y0 … y(n-1)（含 prompt 尾巴）
 token_nll = -torch.log_softmax(logits, dim=-1).gather(-1, targets[:, None]).squeeze(-1)
+loss = (token_nll * target_mask).sum() / target_mask.sum()  # x 位置 mask=0，只留 y
 ```
 
 `log_softmax(logits).gather(targets)` 就是**当前策略**给每个 target 的 log-prob（`current_log_probs`）。
+
+> ⚠️ `targets = tokens[1:]` 仍带着 prompt 尾巴 `x1 … x(m-1)`——它们也照样算了 nll，但 `target_mask`
+> 在这些位置是 0，一乘就没了；loss 只落在 answer `y` 上。“response-only”靠 **mask**，不是靠把 `x`
+> 从 `targets` 里删掉。一次 forward 覆盖整条序列、再用 mask 选 `y`，比先切出 `y` 再 forward 更常规。
 
 `old_log_probs` 在**另一侧**：由 rollout 引擎在采样时给出（上文的 SGLang `output_token_logprobs`），
 不是这次 forward 算的。二者在重要性比里相遇——见
