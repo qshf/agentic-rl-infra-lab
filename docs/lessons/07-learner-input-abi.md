@@ -24,15 +24,29 @@ tokens:     x0  x1  …  x(m-1)   y0  y1  …  y(n-1)      长度 T
 loss_mask:   0   0  …    0        1   1  …    1         prompt=0, answer=1
 ```
 
-causal-LM 里位置 `i` 的 logit `l_i` 预测**下一个** token，所以长度 T 的序列只有 `T-1` 个训练 target：
+causal-LM 里位置 `i` 的 logit `l_i` 读完 `tokens[i]` 后预测**下一个** token `tokens[i+1]`。整条序列
+位置从 0 到 `T-1`（`T = m + n`），logit 也是 `l0 … l(T-1)`：
 
 ```text
-tokens:   x0   x1  …  x(m-1)   y0   …  y(n-1)
-logits:   l0   l1  …  l(m-1)   …
-targets:       x1  …  x(m-1)   y0   …  y(n-1)          targets = tokens[1:]，长度 T-1
+position:  0    1   …  m-1     m      m+1   …  T-1 (= m+n-1)
+tokens:    x0   x1  …  x(m-1)  y0     y1    …  y(n-1)
+logits:    l0   l1  …  l(m-1)  l(m)   l(m+1) … l(T-1)
+预测下一个: x1   x2  …  y0      y1     y2    …  （无）
 ```
 
-关键边界：最后一个 prompt token `x(m-1)` 的 logit `l(m-1)` 预测第一个 answer token `y0`——**这一步要训练**。
+- **`l0` 预测的就是 `x1`**；一路到 `l(m-1)` 读完最后一个 prompt token `x(m-1)`、预测第一个 answer
+  token `y0`——这是 prompt→answer 的边界，**要训练**。
+- **最后一个 logit `l(T-1)`（坐在 `y(n-1)` 上）无效**：它要预测 `y(n-1)` 之后的 token，但序列到此
+  结束、没有 target。所以取 `logits[:-1]` 把它砍掉。它的下标是 `T-1 = m+n-1`，不是 `n-1`——logit
+  按整条序列的绝对位置编号。
+
+两条于是都收成 `T-1` 且逐项对齐（`l_i` 预测 `targets[i]`）：
+
+```python
+next_token_logits = logits[:, :-1]  # l0 … l(T-2)，砍掉无效的 l(T-1)
+targets           = tokens[:, 1:]   # x1 … y(n-1)，砍掉无前驱的 x0
+```
+
 按“被预测出来的 token 是否可训练”来 mask，target 侧训练的正是全部 n 个 answer token。
 
 ### 所有字段一起右移，删掉第 0 项
@@ -52,13 +66,6 @@ old_log_probs: 0.0  0 …   0  lp(y0) … lp(y(n-1))             0 … lp(y0) �
   采样时记录的 `lp(y_j) = log P(y_j | 前缀)`。
 - 第 0 项 `x0` 没有前驱 logit，切掉的只是它的占位值，**不是**有用的 logits——`l0` 仍用来预测 `x1`，
   它保留在 `logits[:-1]` 里。四个字段必须一起切，不能只移一个。
-
-标准 causal-LM loss 因此写成：
-
-```python
-next_token_logits = logits[:, :-1]  # l0 … l(T-2)
-targets = tokens[:, 1:]             # x1 … y(n-1)
-```
 
 ## LearnerSample 的最小 ABI
 
