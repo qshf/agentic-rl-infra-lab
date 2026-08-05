@@ -47,6 +47,10 @@ next_token_logits = logits[:, :-1]  # l0 … l(T-2)，砍掉无效的 l(T-1)
 targets           = tokens[:, 1:]   # x1 … y(n-1)，砍掉无前驱的 x0
 ```
 
+> 记忆规则：`logits[:, :-1]` 是**模型输出坐标**，删掉最后一个“没有下一个 target”的 logit；
+> `old_log_probs[1:]` 是**token 对齐坐标**，删掉第 0 个“没有前驱、只有占位意义”的分数。前者保留
+> `l0`，后者丢掉占位 `0.0`，两者不能互换。
+
 按“被预测出来的 token 是否可训练”来 mask，target 侧训练的正是全部 n 个 answer token。
 
 ### 这两个量的真实出处

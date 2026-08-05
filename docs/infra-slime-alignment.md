@@ -96,8 +96,8 @@ repo GRPO 是每序列一个标量 reward,`_pad_batch` 里广播 `[B,1] → [B,L
 2. **接 learner_contract** 做输入适配层,顺带定缺口 2 的 advantage 表示。
 3. **learner_metrics 换上 trace**——零风险,先拿到分相位数据。
 4. 之后按需要上 packing / FSDP,再启用 batch_planning / weight_publishing / checkpointing 的
-   真实多卡路径。三者的语义已由 `scripts/fsdp_weight_publish_gpu.py`、
-   `scripts/dcp_checkpoint_gpu.py`、`scripts/fsdp_traced_step_gpu.py` 在 4×5090 上验证通过。
+   真实多卡路径。三者的语义已由 `scripts/09_fsdp_weight_publish_gpu.py`、
+   `scripts/10_dcp_checkpoint_gpu.py`、`scripts/11_fsdp_traced_step_gpu.py` 在 4×5090 上验证通过。
 
 ## 参考位置
 

@@ -24,14 +24,18 @@ src/agentic_rl_infra_lab/metrics.py    # V9: 实验记录与吞吐计算
 scripts/01_packing_contract.py            # 第 1 课：无 GPU 的语义实验
 scripts/02_fsdp_one_step.py               # 第 2 课：torchrun/FSDP2/真实 Qwen 一步训练
 scripts/03_rank_topology.py               # 第 3 课：torchrun/NCCL 集体通信实验
+scripts/04_flash_attn_preflight.py        # 第 4 课：FA2 varlen GPU 环境预检
 scripts/04_megatron_te_thd_spike.py       # 第 4 课：THD + cu_seqlens attention correctness spike
 scripts/05_throughput_baseline.py         # 单卡真实训练吞吐基线
 scripts/07_formal_prompt_trajectory.py    # V15: chat template -> user 输入/LLM 回答轨迹（第 7 课上游输入侧）
 scripts/07_learner_batch_contract.py      # V10: causal learner 输入 ABI 契约
 scripts/08_batch_plan_contract.py         # V11: DP batch 与梯度累积契约
 scripts/09_weight_publish_contract.py     # V12: 分桶与原子权重发布契约
+scripts/09_fsdp_weight_publish_gpu.py     # 第 9 课：真实 FSDP2 权重汇聚与发布实验
 scripts/10_checkpoint_manifest_contract.py # V13: checkpoint 恢复元数据契约
+scripts/10_dcp_checkpoint_gpu.py          # 第 10 课：真实 DCP 分片保存与变拓扑恢复
 scripts/11_learner_trace_contract.py      # V14: learner 阶段性能观测契约
+scripts/11_fsdp_traced_step_gpu.py        # 第 11 课：真实 FSDP2 learner 分阶段计时
 scripts/server_setup.sh                # 5090 独立环境初始化
 scripts/run_5090_labs.sh               # 5090 实验顺序
 docker/                                # source-aligned FlashAttention GPU sandbox

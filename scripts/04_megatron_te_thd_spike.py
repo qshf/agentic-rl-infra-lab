@@ -1,5 +1,19 @@
 #!/usr/bin/env python3
-"""Validate Megatron/Transformer Engine THD packed attention on one GPU."""
+"""第 4 课主实验：验证 Megatron/Transformer Engine 的 THD packed attention。
+
+这个脚本通过 Megatron ``PackedSeqParams`` 把 ``cu_seqlens`` 等边界传给 Transformer
+Engine ``DotProductAttention``，再与“逐条序列分别计算”的 PyTorch reference 比较
+forward 输出和 Q/K/V backward 梯度。它验证的是 packed sequence 之间不会发生 attention
+或梯度泄漏，而不只是某个 CUDA kernel 能否启动。
+
+它不会导入或调用 ``04_flash_attn_preflight.py``。Transformer Engine 会根据环境选择实际
+attention backend；本项目当前在 RTX 5090 上验证通过的路线设置
+``NVTE_FLASH_ATTN=0``，使用 cuDNN fused attention。因此旁边的 FA2 预检是可选的后端
+兼容性探针，不是运行本实验的前置条件。
+
+本实验仍是 attention 层级的 correctness spike：它没有经过完整 Megatron 模型层，也不训练
+Qwen，更不提供端到端 learner 吞吐结论。
+"""
 
 from __future__ import annotations
 

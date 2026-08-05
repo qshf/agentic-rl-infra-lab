@@ -1,4 +1,4 @@
-"""V14 GPU 实验：给真实 FSDP2 训练步打相位计时 → LearnerTrace。
+"""第 11 课 GPU 实验：给真实 FSDP2 训练步打相位计时 → LearnerTrace。
 
 用两卡 torchrun 启动。复用 ``02_fsdp_one_step`` 的真实模型与 response-only 更新，把一次 learner
 更新拆成五个有不同优化手段的相位分别计时：batch 准备、old log-prob 重算、forward/backward、

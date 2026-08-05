@@ -17,15 +17,21 @@ cu_seqlens: [0, 5, 8]
 `cu_seqlens` 是 prefix-sum 边界表：A 是 `[0, 5)`，B 是 `[5, 8)`。attention 必须使用这张表；
 否则 B 的 token 会注意到 A，causal mask 也无法修复这个跨样本泄漏，训练语义和梯度都会错误。
 
-本课配套的 GPU correctness spike 是：
+本课有两个带 `04_` 前缀的 GPU 脚本，但职责不同：
 
 ```text
-scripts/04_megatron_te_thd_spike.py
+scripts/04_flash_attn_preflight.py      环境预检：FA2 varlen kernel 能否执行 forward/backward
+scripts/04_megatron_te_thd_spike.py    正确性实验：TE packed attention 是否与逐序列 reference 一致
 ```
 
-它不训练模型、不测吞吐；它只证明 `PackedSeqParams` 使用的 THD 边界字段可被 Transformer Engine（TE）
-正确执行，并且 forward 与 backward 都和逐条序列的 PyTorch 参考实现一致。它不验证 Megatron 模型层
-是否正确传递这些字段。
+`04_flash_attn_preflight.py` 是可选的 FA2 兼容性探针，只回答当前 GPU、CUDA 和 FlashAttention 安装
+能否执行 FA2 varlen API；能 import 但 kernel 无法在当前 GPU 上运行时，它也会失败。当前 5090 主路线
+设置 `NVTE_FLASH_ATTN=0` 并使用 cuDNN，因此本课主实验不要求该预检通过。详细环境决策见
+[`docs/02-docker-flash-attention.md`](../02-docker-flash-attention.md)。
+
+`04_megatron_te_thd_spike.py` 才是本课的 correctness spike。它不训练模型、不测吞吐；它证明
+`PackedSeqParams` 使用的 THD 边界字段可被 Transformer Engine（TE）正确执行，并且 forward 与 backward
+都和逐条序列的 PyTorch 参考实现一致。它不验证 Megatron 模型层是否正确传递这些字段。
 
 ## 先记住 THD
 

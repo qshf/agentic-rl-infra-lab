@@ -36,7 +36,7 @@ overlap 是算法/调度层的决定。
 聚合多次 update 时应先累加 token 和秒数，再除一次。直接平均每轮 tokens/s 会给短小或异常快的 update
 过高权重。
 
-## 实验：检查阶段和分母
+## 实验一：CPU 阶段与分母契约
 
 ```bash
 cd /Users/qshf/my-project/agentic-rl-infra-lab
@@ -44,6 +44,19 @@ python3 scripts/11_learner_trace_contract.py
 ```
 
 实验构造两条 trace，验证阶段时间相加、发布时间单列，以及汇总率使用总 token / 总秒数。
+
+## 实验二：真实 FSDP2 learner trace
+
+```bash
+torchrun --standalone --nproc_per_node=2 \
+  scripts/11_fsdp_traced_step_gpu.py \
+  --model-path /models/Qwen3-0.6B \
+  --updates 3
+```
+
+这个实验复用第 2 课的 response-only 更新，把真实 GPU 路径拆成 batch preparation、old log-prob、
+forward/backward、optimizer 和 weight publish 五个阶段。每次 update 生成一条 `LearnerTrace`，最后仍按
+CPU 契约规定的“总 token / 总秒数”聚合，而不是平均每轮 rate。
 
 ## 失败说明什么
 

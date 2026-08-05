@@ -46,6 +46,20 @@ python3 scripts/09_weight_publish_contract.py
 实验先只向 `engine-0` 传完全部 bucket，并确认 commit 被拒绝、两个 engine 仍停留在版本 0；随后
 向 `engine-1` 补齐 bucket，确认两个 engine 同时切到版本 1。
 
+## 实验：真实 FSDP2 GPU 路径
+
+```bash
+torchrun --standalone --nproc_per_node=2 \
+  scripts/09_fsdp_weight_publish_gpu.py \
+  --model-path /models/Qwen3-0.6B \
+  --replicas 2 \
+  --max-bucket-gib 0.25
+```
+
+这个实验复用第 2 课的真实 Qwen/FSDP2 模型，逐 bucket all-gather 分片参数，再驱动与 CPU 实验相同的
+`WeightPublisher` 状态机。它验证真实 NCCL 汇聚成本、峰值显存和全体 replica 原子激活，但 rollout
+replica 仍是本地状态机，不包含真实 SGLang 网络传输。
+
 ## 映射到真实实现
 
 - FSDP 分片参数需要临时成为完整 tensor；

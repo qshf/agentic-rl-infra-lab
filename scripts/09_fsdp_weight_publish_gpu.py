@@ -1,4 +1,4 @@
-"""V12 GPU 实验：FSDP2 分片参数 all-gather → 分桶 → 版本化发布计时。
+"""第 9 课 GPU 实验：FSDP2 分片参数 all-gather → 分桶 → 版本化发布计时。
 
 用两卡 torchrun 启动。它复用 ``02_fsdp_one_step`` 的真实模型加载与 FSDP2 分片，然后把
 learner 侧“把新权重发布给 rollout”的过程做实：

@@ -1,12 +1,12 @@
-"""V13 GPU 实验：torch.distributed.checkpoint 分布式存/取 + 变 world-size 恢复。
+"""第 10 课 GPU 实验：torch.distributed.checkpoint 分布式存/取 + 变 world-size 恢复。
 
 用 ``torchrun`` 启动，分两次运行验证一个完整的可恢复 checkpoint：
 
     # 1) 两卡保存（FSDP2 分片 → DCP 分布式写 + manifest + rank0 标量 extras）
-    torchrun --nproc_per_node=2 scripts/dcp_checkpoint_gpu.py --mode save --ckpt-dir runs/dcp_ckpt
+    torchrun --nproc_per_node=2 scripts/10_dcp_checkpoint_gpu.py --mode save --ckpt-dir runs/dcp_ckpt
 
     # 2) 单卡加载同一 checkpoint（world_size 2 → 1，靠 DCP reshard 能力恢复）
-    torchrun --nproc_per_node=1 scripts/dcp_checkpoint_gpu.py --mode load --ckpt-dir runs/dcp_ckpt --allow-reshard
+    torchrun --nproc_per_node=1 scripts/10_dcp_checkpoint_gpu.py --mode load --ckpt-dir runs/dcp_ckpt --allow-reshard
 
 模型故意用小的玩具网络，让“变 world-size 恢复”这条最关键的路径能在几秒内跑完。它复用
 ``checkpointing`` 的 manifest 契约：DCP 负责分片的 model/optimizer；scheduler、RNG、训练游标

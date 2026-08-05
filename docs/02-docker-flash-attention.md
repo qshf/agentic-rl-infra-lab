@@ -17,7 +17,7 @@ The container receives every GPU, host IPC and 16 GiB shared memory because NCCL
 
 ## The required proof
 
-Container startup is not success.  `scripts/flash_attn_preflight.py` imports the **FlashAttention-2 varlen API** and executes forward plus backward on two packed sequences.  Only the line below licenses the next V7 step:
+Container startup is not success.  `scripts/04_flash_attn_preflight.py` imports the **FlashAttention-2 varlen API** and executes forward plus backward on two packed sequences.  Only the line below licenses the next V7 step:
 
 ```text
 PASSED: FA2 varlen forward/backward

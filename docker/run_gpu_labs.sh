@@ -17,7 +17,7 @@ docker run --rm --gpus all --ipc=host --shm-size=16g \
   "$IMAGE" \
   bash -lc '
     python scripts/server_preflight.py &&
-    python scripts/flash_attn_preflight.py &&
+    python scripts/04_flash_attn_preflight.py &&
     python scripts/01_packing_contract.py &&
     torchrun --standalone --nproc_per_node=4 scripts/03_rank_topology.py --dp 2 --tp 2 &&
     torchrun --standalone --nproc_per_node=2 scripts/02_fsdp_one_step.py --model-path /models/Qwen3-0.6B
