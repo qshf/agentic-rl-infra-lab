@@ -1,0 +1,99 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      // 一键 F5：debugpy 直接启动 torchrun（4 卡），subProcess 自动调试各 rank 子进程。
+      // 断点直接下在 scripts/02_fsdp_one_step.py 里即可命中（rank0）。
+      "name": "09_fsdp_weight_publish_gpu Debug: fsdp_one_step (torchrun 4-GPU)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "torch.distributed.run",
+      "console": "integratedTerminal",
+      "cwd": "/workspace/agentic-rl-infra-lab",
+      "env": { "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True" },
+      "args": [
+        "--standalone",
+        "--nproc_per_node=4",
+        "/workspace/agentic-rl-infra-lab/scripts/09_fsdp_weight_publish_gpu.py",
+        "--model-path", "/models/Qwen3-0.6B",
+        "--inspect-first-parameter",
+      ],
+      "subProcess": true,
+      "justMyCode": false
+    },
+    {
+      // 先运行此配置保存两卡 FSDP2/DCP checkpoint；断点可下在 10_dcp_checkpoint_gpu.py。
+      "name": "10_dcp_checkpoint_gpu Debug: save (torchrun 2-GPU)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "torch.distributed.run",
+      "console": "integratedTerminal",
+      "cwd": "/workspace/agentic-rl-infra-lab",
+      "env": { "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True" },
+      "args": [
+        "--standalone",
+        "--nproc_per_node=2",
+        "${workspaceFolder}/scripts/10_dcp_checkpoint_gpu.py",
+        "--mode", "save",
+        "--ckpt-dir", "${workspaceFolder}/runs/dcp_ckpt_debug"
+      ],
+      "subProcess": true,
+      "justMyCode": false
+    },
+    {
+      // 两卡运行真实 FSDP2 learner 相位计时；默认仅执行一步，便于在各相位处断点调试。
+      "name": "11_fsdp_traced_step_gpu (torchrun 2-GPU)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "torch.distributed.run",
+      "console": "integratedTerminal",
+      "cwd": "/workspace/agentic-rl-infra-lab",
+      "env": { "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True" },
+      "args": [
+        "--standalone",
+        "--nproc_per_node=2",
+        "${workspaceFolder}/scripts/11_fsdp_traced_step_gpu.py",
+        "--model-path", "/models/Qwen3-0.6B",
+        "--updates", "1",
+        "--output", "${workspaceFolder}/runs/v14_trace_debug.jsonl"
+      ],
+      "subProcess": true,
+      "justMyCode": false
+    },
+    {
+      // 在两卡保存成功后运行此配置：单卡从同一路径加载，验证 DCP 的 world-size 2 → 1 重分片。
+      "name": "10_dcp_checkpoint_gpu Debug: load (torchrun 1-GPU)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "torch.distributed.run",
+      "console": "integratedTerminal",
+      "cwd": "/workspace/agentic-rl-infra-lab",
+      "env": { "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True" },
+      "args": [
+        "--standalone",
+        "--nproc_per_node=1",
+        "${workspaceFolder}/scripts/10_dcp_checkpoint_gpu.py",
+        "--mode", "load",
+        "--ckpt-dir", "${workspaceFolder}/runs/dcp_ckpt_debug",
+        "--allow-reshard"
+      ],
+      "subProcess": true,
+      "justMyCode": false
+    },
+    {
+      // 备用方案（若上面的子进程自动 attach 不命中断点时用）：
+      // 先在容器终端手动起进程：
+      //   cd /workspace/agentic-rl-infra-lab
+      //   PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+      //   torchrun --standalone --nproc_per_node=4 \
+      //     scripts/debug_torchrun.py --port 5678 \
+      //     scripts/02_fsdp_one_step.py --model-path /models/Qwen3-0.6B
+      // 待打印“rank0 等待调试器 attach”后运行此配置。
+      "name": "Attach: torchrun rank0 (localhost:5678)",
+      "type": "debugpy",
+      "request": "attach",
+      "connect": { "host": "localhost", "port": 5678 },
+      "justMyCode": false
+    }
+  ]
+}

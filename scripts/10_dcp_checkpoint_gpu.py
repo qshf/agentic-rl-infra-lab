@@ -118,6 +118,7 @@ def _save(torch, dist, local_rank, rank, world_size, mesh, ckpt_dir: Path) -> No
         )
         write_manifest(ckpt_dir / "manifest.json", manifest)
         print(f"PASSED: saved DCP checkpoint world={world_size} step={GLOBAL_STEP} -> {ckpt_dir}")
+    # 等待所有 rank 完成分片写入与 rank0 元数据落盘，再统一释放 NCCL 通信资源。
     dist.barrier()
     dist.destroy_process_group()
 
@@ -130,6 +131,7 @@ def _load(torch, dist, local_rank, rank, world_size, mesh, ckpt_dir: Path, allow
     # 拓扑守卫：world-size 变了必须显式允许（DCP 具备 reshard 能力）。
     validate_restore_world_size(manifest, world_size, allow_reshard=allow_reshard)
 
+    # 用保存时的固定 seed 重建“训练一步后的预期完整权重”，作为不依赖 checkpoint 内容的黄金对照。
     reference = _reference_weight(torch, mesh, local_rank)
 
     # 全新（不同 seed）模型：加载前必须与黄金对照不同，才能证明 load 真的写入了权重。
@@ -137,13 +139,17 @@ def _load(torch, dist, local_rank, rank, world_size, mesh, ckpt_dir: Path, allow
     before = fresh[0].weight.full_tensor().detach().clone()
     assert not torch.allclose(before, reference), "fresh model already matched checkpoint"
 
+    # 获取 FSDP/DCP 兼容的分片状态字典；DCP 会按当前 world-size 读入并重分片这些张量。
     model_state, optim_state = get_state_dict(fresh, fresh_opt)
     dcp.load({"model": model_state, "optim": optim_state}, checkpoint_id=str(ckpt_dir))
+    # 将已填充的状态字典写回 FSDP 模型和 AdamW，既恢复参数也恢复优化器动量等状态。
     set_state_dict(fresh, fresh_opt, model_state_dict=model_state, optim_state_dict=optim_state)
 
+    # 将 DTensor 聚合成完整权重，与黄金对照比较，验证 load 确实覆盖了 fresh 模型的参数。
     after = fresh[0].weight.full_tensor().detach().clone()
     assert torch.allclose(after, reference, atol=1e-5), "loaded weights do not match saved checkpoint"
 
+    # scheduler、RNG 和训练游标是小型 rank0 元数据，不走 DCP 分片文件，单独恢复。
     extras = torch.load(ckpt_dir / "rank0_extras.pt", weights_only=False)
     fresh_sched.load_state_dict(extras["scheduler"])
     assert extras["global_step"] == manifest.global_step
@@ -156,6 +162,7 @@ def _load(torch, dist, local_rank, rank, world_size, mesh, ckpt_dir: Path, allow
             f"reshard={'yes' if world_size != manifest.world_size else 'no'} "
             f"step={extras['global_step']} next_rollout_id={extras['next_rollout_id']}"
         )
+    # 等待所有 rank 完成恢复验证，再统一销毁 NCCL 通信组。
     dist.barrier()
     dist.destroy_process_group()
 
