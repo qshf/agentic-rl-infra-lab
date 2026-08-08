@@ -1,0 +1,9 @@
+# FA4 varlen 重检：在 TE spike 环境（CUDA 13/torch 2.11）上单独试 flash-attn-4。
+# 与 te-spike 隔离，避免污染已验证通过的 TE+cuDNN 镜像。
+FROM agentic-rl-infra-lab:te-spike
+
+# FA4 面向 Hopper/Blackwell，CUDA 13 走 [cu13] extra（对齐 03 §5.3 / FA 官方）。
+# 不 pin 版本 —— 本次重检的目的正是拿"当前最新 beta"，看 varlen CuTe bug 修没修。
+RUN python -m pip install --no-cache-dir "flash-attn-4[cu13]"
+
+WORKDIR /workspace/agentic-rl-infra-lab

@@ -27,6 +27,7 @@ Megatron 集群，而是先能回答这些问题：
 | 9 | [权重发布](lessons/09-weight-publishing.md) | [`09_weight_publish_contract.py`](../scripts/09_weight_publish_contract.py) | learner 如何完整且原子地发布新权重 |
 | 10 | [checkpoint 与恢复](lessons/10-checkpointing.md) | [`10_checkpoint_manifest_contract.py`](../scripts/10_checkpoint_manifest_contract.py) | 分布式训练如何可恢复地继续 |
 | 11 | [learner 性能观测](lessons/11-learner-observability.md) | [`11_learner_trace_contract.py`](../scripts/11_learner_trace_contract.py) | learner 内部每个阶段的耗时和分母 |
+| 12 | [复习地图](lessons/12-review-map.md) | 无 GPU | 将数据、并行、调度、发布、恢复和观测串成闭环 |
 
 ## 延伸阅读
 
