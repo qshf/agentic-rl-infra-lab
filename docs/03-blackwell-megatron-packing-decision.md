@@ -98,11 +98,25 @@ Megatron PackedSeqParams (THD + cu_seqlens)
 
 FA4 是另一个 attention kernel 实现，不是 Megatron 训练必须使用的唯一后端。对 RTX 5090，首先应让最新 Transformer Engine 在真实输入上选择后端，再讨论单独的 kernel。
 
-### 5.2 cuDNN 不是“普通慢 attention”
+### 5.2 cuDNN 不是”普通慢 attention”，但有硬件门槛
 
-现代 cuDNN 的 fused attention 有基于 flash algorithm 的 BF16/FP16 arbitrary-sequence 子后端。Transformer Engine 文档说明该子后端支持任意序列长度和 `sm80+` 架构；同时，TE 的 cuDNN backend 支持 packed `thd` layout 与 `cu_seqlens`。
+现代 cuDNN 的 fused attention 有基于 flash algorithm 的 BF16/FP16 arbitrary-sequence 子后端。**但 cuDNN 对 THD（packed）格式的支持有严格的硬件门槛，不是所有 sm80+ 都可用。**
 
-因此，不能用“FlashAttention 快、cuDNN 慢”概括。TE 的官方基准给出的结论是：FA 在 Ampere 上往往较快，而 cuDNN 在 Hopper 的常见配置中可有 20--50% 优势。Blackwell 的实际结果取决于模型的 head dimension、序列长度、GQA、dropout、训练/推理模式和库版本，必须在本机测量。
+**2026-08-09 实测更正**（见 `07-a100-te-backend-investigation-2026-08-09.md`）：
+
+| 机器 | sm | cuDNN 版本 | THD packed 支持 |
+|------|-----|-----------|:---:|
+| A100 | 80 | 9.25.0 | ❌ `No_Backend`（任何 mask） |
+| 5090 | 120 | 9.25.0 | ✅ `F16_arbitrary_seqlen` |
+
+`tex.get_fused_attn_backend(THD_THD_THD, any_mask)` 在 A100 上全部返回 `No_Backend`，TE 回退到 `UnfusedDotProductAttention`（O(N²) HBM 写回整个注意力矩阵）。TE 源码（`utils.py:993-999`）的门槛是 **sm_120 + cuDNN >= 9.18.1**，A100 sm_80 在 C++ cuDNN 层就没有 THD 实现，不是 Python 环境变量可以绕过的。
+
+**对 A100 的实际结论**：
+- TE + THD：语义正确但走 Unfused，O(N²)，不是 cuDNN FusedAttention
+- TE + BSHD：走 cuDNN FusedAttention，但 BSHD 需 padding 到 max_seqlen，packing 收益丢失
+- **FA2 varlen**：唯一在 A100 上既有正确 packed 语义又有 O(N) HBM 性能的选择
+
+TE 的 cuDNN backend 支持 packed THD 在 5090 sm_120 上成立；对 A100，必须用 FA2 varlen。
 
 ### 5.3 FA2 与 FA4 的正确定位
 

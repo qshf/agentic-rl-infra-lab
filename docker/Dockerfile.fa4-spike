@@ -3,7 +3,9 @@
 FROM agentic-rl-infra-lab:te-spike
 
 # FA4 面向 Hopper/Blackwell，CUDA 13 走 [cu13] extra（对齐 03 §5.3 / FA 官方）。
-# 不 pin 版本 —— 本次重检的目的正是拿"当前最新 beta"，看 varlen CuTe bug 修没修。
-RUN python -m pip install --no-cache-dir "flash-attn-4[cu13]"
+# 基础镜像 te-spike 已自带 b15；必须 --upgrade 才会拉新 beta，否则 pip 认为需求已满足。
+# 本次重检 pin 4.0.0b25（2026-08-05）：changelog b21 #2671 修了 sm_120 CuTe 编译期参数处理，
+# 正对 b15 varlen CuTe "Operation creation failed" 那类失败。
+RUN python -m pip install --no-cache-dir --upgrade "flash-attn-4[cu13]==4.0.0b25"
 
 WORKDIR /workspace/agentic-rl-infra-lab

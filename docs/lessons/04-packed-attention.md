@@ -191,8 +191,18 @@ $$
 $$
 
 本例因此少计算 $7168$ 个 score，约减少 $21.9\%$。长度差异越大、padding 越多，收益通常越明显。
-TE 的 fused kernel 读取 `cu_seqlens` 后按块处理有效 token；逻辑上可视为 block-diagonal mask，
-但不会实际分配完整的 $224 \times 224$ mask 矩阵。
+
+**但这个节省能否实现，取决于 attention 后端是否真正理解 packed 边界：**
+
+| 后端 | 能否节省计算 | 说明 |
+|------|:---:|------|
+| FA2 varlen（`cu_seqlens`） | ✅ | kernel 按块处理有效 token，跨样本的 tile 根本不分配 |
+| TE cuDNN THD（sm_120 + cuDNN>=9.18.1）| ✅ | cuDNN FusedAttention tiled 路径，读取 cu_seqlens |
+| TE cuDNN THD（sm_80 / A100）| ❌ | cuDNN 对 THD 返回 No_Backend，回退 UnfusedDotProductAttention，O(N²) HBM 写回整个矩阵 |
+| TE + BSHD（padded）| ❌ | 需 padding 到 max_seqlen，计算量按 padding 后大小算 |
+| SDPA（`F.scaled_dot_product_attention`）| ❌ | 接受 `[B,H,S,D]` 格式，必须 padding，无法接受 cu_seqlens |
+
+**A100 (sm_80) 上的实际情况（2026-08-09 实测确认）**：`tex.get_fused_attn_backend(THD_THD_THD)` 对所有 mask 类型返回 `No_Backend`，TE 回退到 `UnfusedDotProductAttention`——它把完整 N×N 注意力矩阵写 HBM 再读回，tokens×2 时间 ×6×（超过理论 O(N²) 的 4×）。在 A100 上，FA2 varlen 是唯一既有 packed 语义又节省计算的后端。详见 `docs/07-a100-te-backend-investigation-2026-08-09.md`。
 
 ### 与当前 `attention(...)` 调用的对应关系
 
