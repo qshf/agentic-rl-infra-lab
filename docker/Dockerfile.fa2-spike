@@ -1,0 +1,12 @@
+# Dedicated FlashAttention-2 runtime for CUDA 13 / PyTorch 2.11 experiments.
+# Do not add Transformer Engine or FlashAttention-4 here: FA2 owns the
+# flash_attn namespace and is intentionally isolated from those packages.
+FROM lmsysorg/sglang:latest
+
+ARG FA2_WHEEL=flash_attn-2.8.3+cu13torch2.10cxx11abiTRUE-cp312-cp312-linux_x86_64.whl
+
+COPY ${FA2_WHEEL} /tmp/${FA2_WHEEL}
+RUN python -m pip install --no-cache-dir --no-deps /tmp/${FA2_WHEEL} && \
+    rm -f /tmp/${FA2_WHEEL}
+
+WORKDIR /workspace/agentic-rl-infra-lab
